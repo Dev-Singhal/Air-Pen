@@ -23,7 +23,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 /// Hotkeys and the command each sends to the pill. CommandOrControl = Cmd on Mac, Ctrl elsewhere.
 const HOTKEYS: &[(&str, &str)] = &[
-    ("CommandOrControl+Alt+P", "toggle"),
+    ("Alt+P", "toggle"), // Option + P on Mac
     ("CommandOrControl+Alt+Z", "undo"),
     ("CommandOrControl+Alt+X", "clear"),
     ("CommandOrControl+Alt+T", "size"),
@@ -119,13 +119,20 @@ fn set_hidden_from_capture(app: AppHandle, hidden: bool) {
 
 #[tauri::command]
 fn hotkey_labels() -> Vec<(String, String)> {
-    let cmd = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
-    let alt = if cfg!(target_os = "macos") { "⌥" } else { "Alt" };
+    let mac = cfg!(target_os = "macos");
     HOTKEYS
         .iter()
         .map(|(accel, name)| {
-            let key = accel.rsplit('+').next().unwrap_or("");
-            (name.to_string(), format!("{cmd} + {alt} + {key}"))
+            let label = accel
+                .split('+')
+                .map(|part| match part {
+                    "CommandOrControl" => if mac { "⌘" } else { "Ctrl" },
+                    "Alt" => if mac { "⌥" } else { "Alt" },
+                    key => key,
+                })
+                .collect::<Vec<_>>()
+                .join(" + ");
+            (name.to_string(), label)
         })
         .collect()
 }

@@ -124,6 +124,7 @@ function paintKeys(labels = {}) {
     ['Ink colours', labels['color:0'] ? labels['color:0'].replace(/1$/, '1 … 5') : ''], ['Fine or bold pen', labels.size],
     ['Fading ink (strokes vanish after a few seconds)', labels.fade],
   ];
+  if (labels.toggle) $('toggleKey').textContent = labels.toggle;
   $('keys').innerHTML = rows.filter(r => r[1]).map(([a, k]) => `<tr><td>${a}</td><td><kbd>${k}</kbd></td></tr>`).join('');
 }
 
@@ -152,5 +153,5 @@ if (T) {
   toPill({ open: true, hello: true });
 }
 
-paintKeys({ toggle: 'Ctrl + Alt + P', undo: 'Ctrl + Alt + Z', clear: 'Ctrl + Alt + X', 'color:0': 'Ctrl + Alt + 1', size: 'Ctrl + Alt + T', fade: 'Ctrl + Alt + L' });
+paintKeys({ toggle: 'Alt + P', undo: 'Ctrl + Alt + Z', clear: 'Ctrl + Alt + X', 'color:0': 'Ctrl + Alt + 1', size: 'Ctrl + Alt + T', fade: 'Ctrl + Alt + L' });
 show(0);

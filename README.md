@@ -11,7 +11,7 @@ Draw on your screen with your hand, for teaching on video calls. Pinch in the ai
 
 | | Windows | Mac |
 |---|---|---|
-| Turn Air Pen on or off | Ctrl + Alt + P | ⌘ + ⌥ + P |
+| Turn Air Pen on or off | Alt + P | ⌥ + P |
 | Undo the last stroke | Ctrl + Alt + Z | ⌘ + ⌥ + Z |
 | Clear everything | Ctrl + Alt + X | ⌘ + ⌥ + X |
 | Ink colour (white, yellow, red, blue, green) | Ctrl + Alt + 1 … 5 | ⌘ + ⌥ + 1 … 5 |
@@ -69,7 +69,7 @@ Pushing to GitHub builds the Windows installer and Mac app automatically (`.gith
 1. **Camera sharing**: open the Windows Camera app, then join a test Google Meet with your camera on. If both show video, your camera can be shared; otherwise turn your camera off in calls while drawing.
 2. Install, open Air Pen, go through setup. In *Check your camera*, the skeleton should follow your hand at 25–30 frames a second.
 3. Calibrate: pinch top-left, then bottom-right of a comfortable box in front of your chest.
-4. Open a slide, press Ctrl + Alt + P, write a few words, circle something, point with the laser, swipe to undo.
+4. Open a slide, press Alt + P, write a few words, circle something, point with the laser, swipe to undo.
 5. Start a Meet with yourself on a second device (or record with OBS) and **share your entire screen**: the ink should appear; the pill should not.
 6. Things to tune if they feel off: pinch thresholds and smoothing in `ui/gestures.js` (`DEFAULTS`), stroke look in `ui/ink.js`.
 

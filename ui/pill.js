@@ -26,7 +26,7 @@ let engine = createEngine({ box: settings.box });
 let tracker = new Tracker($('video'));
 let setupOpen = false;
 let calib = null; // { step: 1 | 2, first }
-let labels = { toggle: 'Ctrl + Alt + P' };
+let labels = { toggle: 'Alt + P' };
 let lastMode = null;
 
 // ---- status ----
@@ -169,7 +169,7 @@ async function simulate() {
   await go(line(0.4, 0.6, 0.7, 0.6, 24), 'pinch');
   await go(line(0.7, 0.6, 0.6, 0.4, 10), 'fist');
   await go(line(0.6, 0.4, 0.85, 0.35, 30), 'point');
-  setStatus(pill.dataset.mode, 'Simulation done', 'Ctrl + Alt + P to stop');
+  setStatus(pill.dataset.mode, 'Simulation done', `${labels.toggle} to stop`);
 }
 
 // ---- commands (hotkeys, tray, setup window) ----
