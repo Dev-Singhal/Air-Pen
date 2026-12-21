@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const MODE_WORDS = { lost: 'No hand in view', ready: 'Hand found: relaxed', pointing: 'Pointing: moving the cursor', pressing: 'Pinch: pressing', palm: 'Open palm: ready to swipe', zooming: 'Both hands: zooming', off: 'Camera off' };
+const MODE_WORDS = { lost: 'No hand in view', ready: 'Hand found: relaxed', pointing: 'Pointing: moving the cursor', pressing: 'Pinch: pressing', palm: 'Open palm: scroll or swipe back', zooming: 'Both hands: zooming', off: 'Camera off' };
 
 let step = 0, last = null, enabled = false;
 
@@ -47,9 +47,9 @@ function drawPictograms(now) {
     const extra = [];
     if (pose === 'pinch') lm = makeHand({ ...H, pose: 'pinch', cx: 0.42, gap: 0.04 + 0.3 * (Math.sin(s * 2.4) + 1) / 2 });
     else if (pose === 'point') lm = makeHand({ ...H, pose: 'point', cx: 0.46 + 0.07 * Math.sin(s * 1.6) });
-    else if (pose === 'swipe') { // rest, then swipe left
-      const k = (s % 2) / 2, x = k < 0.5 ? 0.62 : 0.62 - 0.3 * Math.min(1, (k - 0.5) * 4);
-      lm = makeHand({ ...H, pose: 'palm', cx: x });
+    else if (pose === 'swipe') { // rest, then move up and down (scrolling)
+      const k = (s % 2.4) / 2.4, y = k < 0.3 ? 0.54 : 0.54 - 0.16 * Math.sin((k - 0.3) / 0.7 * Math.PI * 2);
+      lm = makeHand({ ...H, pose: 'palm', cx: 0.5, cy: y });
     } else { // two hands pinching, spreading apart and back
       const sp = 0.17 + 0.07 * Math.sin(s * 1.8), Z = { size: 0.22, aspect: 1, cy: 0.56, pose: 'pinch' };
       lm = makeHand({ ...Z, cx: 0.5 - sp }); extra.push(makeHand({ ...Z, cx: 0.5 + sp }));

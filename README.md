@@ -1,6 +1,6 @@
 # Air Pen
 
-Control your computer with your hands, through your webcam. Point to move the cursor, pinch to click, swipe an open palm to go back or minimise, pinch with both hands to zoom.
+Control your computer with your hands, through your webcam. Point to move the cursor, pinch to click, move an open palm to scroll, swipe it left to go back, pinch with both hands to zoom.
 
 - Windows (Mac later). Hand tracking runs on your computer (Google MediaPipe); no video is saved or sent anywhere
 - Your mouse and trackpad keep working the whole time
@@ -12,20 +12,19 @@ Control your computer with your hands, through your webcam. Point to move the cu
 |---|---|
 | **Point** (index finger out) | Moves the cursor. Relax your hand and the cursor stays where it is |
 | **Pinch** (thumb to index) | Click. Pinch and hold, then move, to drag |
+| **Open palm, rest, move up or down** | Scroll. The page follows your hand, like dragging a touch screen. For long pages, close your hand, move back, open and go again |
 | **Open palm, rest, swipe left** | Back (Alt + Left: browsers, File Explorer, most apps with history) |
-| **Open palm, rest, swipe down** | Minimise the window in front |
-| **Open palm, rest, swipe up** | Bring back the window you minimised last |
 | **Pinch with both hands**, spread or close | Zoom in or out (Ctrl + mouse wheel) |
 
-Swipes wait for the palm to rest still for a moment first; the arrows around the cursor light up yellow when it's ready. That way raising or lowering your hand never swipes by accident.
+The open palm waits until it has rested still for a moment; the arrows around the cursor light up yellow when it's ready. That way raising or lowering your hand never scrolls or swipes by accident.
 
 ## How it works
 
 ```
 webcam ─▶ MediaPipe hand tracker (21 points per hand, up to 2 hands, on this computer)
        ─▶ gesture engine: point / pinch / palm / two-hand zoom, smoothing   ui/gestures.js
-       ─▶ actions on Windows: cursor, clicks, keys, windows                 src-tauri/src/input.rs
-       ─▶ feedback on screen: cursor ring, click ripple, swipe and zoom     ui/feedback.js
+       ─▶ actions on Windows: cursor, clicks, scrolling, keys               src-tauri/src/input.rs
+       ─▶ feedback on screen: cursor ring, click ripple, scroll, zoom       ui/feedback.js
 ```
 
 Three windows:
@@ -43,6 +42,7 @@ Design choices worth knowing:
 - **Smooth movement between camera frames**: the camera gives about 22–30 positions a second; a small thread glides the real cursor toward the latest one about 120 times a second.
 - **Clicks land where you aimed**: the cursor freezes at the pinch point for a moment unless your hand clearly moves. A quick pinch is a click; holding the pinch for over 0.1 s presses the button, so moving then drags.
 - **Pinch hysteresis**: a pinch starts below a thumb-index gap of 0.30 hand sizes and ends above 0.45, so it never flickers. A fist is never a pinch.
+- **Scrolling** is sent in small wheel steps (smooth in browsers, Office and most modern apps), about two screens of page per full-height hand movement.
 - **Zoom**: one Ctrl + wheel notch per 12 % change in the distance between your hands. A hand still pinching when the zoom ends has to let go before it can click.
 - **Control area**: a comfortable box in front of you (set in calibration) maps to the whole screen.
 - Windows doesn't let normal apps send input to apps running as administrator; gestures can't control those.
@@ -63,14 +63,14 @@ Pushing to GitHub builds the Windows installer automatically (`.github/workflows
 
 ## Test without a camera
 
-- `npm test` runs the gesture engine tests (point, click, drag, click freeze, swipes and accidental-swipe guards, two-hand zoom, dead zone) with simulated hands.
+- `npm test` runs the gesture engine tests (point, click, drag, click freeze, scrolling, swipe back, accidental-gesture guards, two-hand zoom, dead zone) with simulated hands.
 - `ui/demo.html` (serve the `ui` folder, e.g. `npx serve ui`) shows the feedback with a simulated hand driven by your mouse.
 - `AIRPEN_SIM=1` when launching the app runs a short scripted sequence a few seconds after start.
 
 ## Not done yet
 
 - Mac (needs its own input code and the Accessibility permission)
-- Scrolling, right-click, swipe right for forward
+- Right-click, swipe right for forward
 - Choosing which display to control (uses the main display)
 - Code signing (Windows SmartScreen warns on first open)
 

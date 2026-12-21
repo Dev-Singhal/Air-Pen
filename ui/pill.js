@@ -44,8 +44,9 @@ const COPY = {
   ready: () => ['Ready', 'Point to move the cursor'],
   pointing: () => ['Moving', 'Pinch to click'],
   pressing: () => ['Pressing', 'Move to drag, open to let go'],
-  palm: () => ['Palm', 'Rest, then swipe ← ↓ ↑'],
+  palm: () => ['Palm', 'Rest, then move ↑↓ to scroll, ← for back'],
   zooming: () => ['Zooming', 'Spread or close your hands'],
+  scrolling: () => ['Scrolling', 'Close your hand to stop'],
 };
 
 function setStatus(mode, title, hint) {
@@ -76,8 +77,7 @@ function perform(f) {
     if (ev.type === 'up') { buttonDown = false; act('nav_button', { down: false }); }
     if (ev.type === 'zoom') act('nav_zoom', { steps: ev.steps });
     if (ev.type === 'back') act('nav_back');
-    if (ev.type === 'minimise') act('nav_minimise');
-    if (ev.type === 'restore') act('nav_restore');
+    if (ev.type === 'scroll') act('nav_scroll', { delta: ev.delta });
   }
 }
 
@@ -102,7 +102,8 @@ function onFrame(hands, t, aspect) {
   }
   if (setupOpen) emitTo('setup', 'airpen:hand', { hands, mode: f.mode, raw: f.raw || null, box: engine.config.box, calib: calib?.step || 0, fps: tracker.fps, camFps: tracker.camFps, detectMs: Math.round(tracker.detectMs), delegate: tracker.delegate });
 
-  if (!calib && f.mode !== lastMode) { lastMode = f.mode; setStatus(f.mode); }
+  const shown = f.mode === 'palm' && f.palm?.scrolling ? 'scrolling' : f.mode;
+  if (!calib && shown !== lastMode) { lastMode = shown; setStatus(shown); }
 }
 
 async function start() {
@@ -193,6 +194,9 @@ async function simulate() {
   await go([...hold(0.3, 0.35, 'pinch', 2), ...hold(0.3, 0.35, 'point', 4)]); // click
   await go(path(0.3, 0.35, 0.6, 0.5, 'point', 12));
   await go(hold(0.6, 0.5, 'palm', 8));                             // rest the palm: arms
+  await go(path(0.6, 0.5, 0.6, 0.25, 'palm', 12));                 // move up: scrolls down
+  await go(hold(0.6, 0.25, 'fist', 6));
+  await go(hold(0.6, 0.5, 'palm', 8));
   await go(path(0.6, 0.5, 0.4, 0.5, 'palm', 5));                   // swipe left: back
   await go(hold(0.4, 0.5, 'fist', 6));
   const two = (d, n) => Array.from({ length: n }, (_, i) => [hand(0.5 - d(i), 0.5, 'pinch'), hand(0.5 + d(i), 0.5, 'pinch')]);

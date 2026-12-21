@@ -1,6 +1,6 @@
 [package]
 name = "airpen"
-version = "0.2.0"
+version = "0.2.1"
 license = "MIT"
 description = "Air Pen — control your computer with hand gestures"
 authors = ["Dev Singhal"]
@@ -15,7 +15,7 @@ tauri-plugin-global-shortcut = "2.4"
 tauri-plugin-single-instance = "2.5"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [profile.release]
 opt-level = 3

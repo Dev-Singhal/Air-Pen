@@ -18,8 +18,6 @@ const LOOK = {
 
 const TOASTS = {
   back: { glyph: 'left', text: 'Back' },
-  minimise: { glyph: 'down', text: 'Minimised' },
-  restore: { glyph: 'up', text: 'Restored' },
 };
 
 export class Feedback {
@@ -31,6 +29,8 @@ export class Feedback {
     this.ripples = [];   // { x, y, t }
     this.toasts = [];    // { x, y, t, glyph, text, error }
     this.zoomPulse = []; // { t, dir }
+    this.scrollFlow = 0; // moves the scroll indicator's arrows with the page
+    this.scrollDir = -1; // sign of the last scroll (negative = page moving up)
     this.resize();
   }
 
@@ -55,6 +55,7 @@ export class Feedback {
       if (ev.type === 'down') this.ripples.push({ x: frame.x, y: frame.y, t: now });
       if (TOASTS[ev.type]) this.toast({ ...TOASTS[ev.type] }, now);
       if (ev.type === 'zoom') this.zoomPulse.push({ t: now, dir: Math.sign(ev.steps) });
+      if (ev.type === 'scroll') { this.scrollFlow += ev.delta / 40; this.scrollDir = Math.sign(ev.delta); }
     }
   }
 
@@ -84,6 +85,7 @@ export class Feedback {
     const t = LOOK[s.mode] || LOOK.ready;
     for (const key of ['r', 'alpha', 'fill', 'palm']) g[key] = lerp(g[key], t[key], kl);
     g.armed = lerp(g.armed, s.palm?.armed ? 1 : 0, 1 - Math.exp(-dt / 0.06));
+    g.scroll = lerp(g.scroll || 0, s.palm?.scrolling ? 1 : 0, 1 - Math.exp(-dt / 0.06));
   }
 
   drawRing(ctx, now) {
@@ -102,9 +104,10 @@ export class Feedback {
       ctx.fillStyle = ACCENT;
       ctx.beginPath(); ctx.arc(x, y, Math.max(2, g.r - 1), 0, Math.PI * 2); ctx.fill();
     }
-    // Open palm: three chevrons show the swipes. They light up once the palm is still (armed).
-    if (g.palm > 0.05) {
-      ctx.globalAlpha = g.alpha * g.palm * (0.35 + 0.65 * g.armed);
+    // Open palm: chevrons show what it can do (up/down = scroll, left = back).
+    // They light up once the palm is still (armed).
+    if (g.palm > 0.05 && g.scroll < 0.95) {
+      ctx.globalAlpha = g.alpha * g.palm * (0.35 + 0.65 * g.armed) * (1 - g.scroll);
       ctx.strokeStyle = g.armed > 0.5 ? ACCENT : '#fff';
       ctx.lineWidth = 2.4;
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -112,6 +115,23 @@ export class Feedback {
       chevron(ctx, x - d, y, 'left', 7);
       chevron(ctx, x, y + d, 'down', 7);
       chevron(ctx, x, y - d, 'up', 7);
+    }
+    // Scrolling: a track beside the ring with arrows that flow with the page.
+    if (g.scroll > 0.05) {
+      const tx = x + g.r + 18, th = 64;
+      ctx.globalAlpha = g.alpha * g.scroll;
+      ctx.shadowBlur = 6;
+      ctx.fillStyle = 'rgba(16,17,20,0.85)';
+      roundRect(ctx, tx - 9, y - th / 2, 18, th, 9); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.save();
+      roundRect(ctx, tx - 9, y - th / 2, 18, th, 9); ctx.clip();
+      ctx.strokeStyle = ACCENT; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      // Arrows point and flow the way the page moves (with the hand).
+      const off = ((this.scrollFlow % 16) + 16) % 16;
+      const dir = this.scrollDir < 0 ? 'up' : 'down';
+      for (let k = -3; k <= 3; k++) chevron(ctx, tx, y + k * 16 + off, dir, 4);
+      ctx.restore();
     }
     ctx.restore();
   }

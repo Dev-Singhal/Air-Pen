@@ -85,34 +85,62 @@ test('losing the hand mid-drag releases the button; a short dropout does not', (
   assert.equal(e.mode, 'lost');
 });
 
-test('palm swipes: left = back, down = minimise, up = restore, after a brief rest', () => {
-  for (const [dir, want] of [[[0.05, 0], 'back'], [[0, 0.035], 'minimise'], [[0, -0.035], 'restore']]) {
-    const e = createEngine();
-    let r = run(e, repeat(8, () => H('palm', 0.5, 0.45)));             // rest: arms the swipe
-    r = run(e, repeat(6, i => H('palm', 0.5 + dir[0] * (i + 1), 0.45 + dir[1] * (i + 1))), r.t);
-    assert.deepEqual(types(r), [want], `${want}: got ${types(r)}`);
-  }
+const scrolled = r => r.events.filter(e => e.type === 'scroll').reduce((n, e) => n + e.delta, 0);
+
+test('open palm, rest, move up: the page follows the hand (scrolls down)', () => {
+  const e = createEngine();
+  let r = run(e, repeat(8, () => H('palm', 0.5, 0.5)));                 // rest: arms
+  r = run(e, repeat(12, i => H('palm', 0.5, 0.5 - (i + 1) * 0.012)), r.t); // hand moves up
+  assert.ok(scrolled(r) < -400, `scrolled ${scrolled(r)}`);
+  assert.ok(!types(r).includes('back'));
+  r = run(e, repeat(12, i => H('palm', 0.5, 0.356 + (i + 1) * 0.012)), r.t); // and back down
+  assert.ok(scrolled(r) > 400, `scrolled back ${scrolled(r)}`);
 });
 
-test('raising a hand straight into a swipe does nothing (no rest = not armed)', () => {
+test('scrolling is smooth: many small steps, not big jumps', () => {
   const e = createEngine();
-  const r = run(e, repeat(10, i => H('palm', 0.5, 0.75 - i * 0.04)));
-  assert.equal(types(r).length, 0);
+  let r = run(e, repeat(8, () => H('palm', 0.5, 0.5)));
+  r = run(e, repeat(20, i => H('palm', 0.5, 0.5 - (i + 1) * 0.006)), r.t);
+  const steps = r.events.filter(ev => ev.type === 'scroll');
+  assert.ok(steps.length >= 10, `${steps.length} steps`);
+  assert.ok(steps.every(ev => Math.abs(ev.delta) <= 120), 'no step bigger than one wheel notch');
 });
 
-test('slow drift, a right swipe and the return movement after a swipe do nothing', () => {
+test('a still open palm, and raising a hand into view, never scroll', () => {
   const e = createEngine();
-  let r = run(e, repeat(8, () => H('palm', 0.5)));
-  r = run(e, repeat(30, i => H('palm', 0.5 - i * 0.004)), r.t);
-  assert.equal(types(r).length, 0, 'slow drift');
-  r = run(e, repeat(8, () => H('palm', 0.4)), r.t);
-  r = run(e, repeat(6, i => H('palm', 0.4 - (i + 1) * 0.05)), r.t);
-  assert.equal(types(r).length, 0, 'right swipe (camera mirrored)');
-  // swipe down, then the hand comes straight back up: one minimise, no restore
+  let r = run(e, repeat(60, () => noisy(H('palm', 0.5, 0.5), 0.002)));
+  assert.equal(scrolled(r), 0, 'still palm');
   const e2 = createEngine();
-  let r2 = run(e2, repeat(8, () => H('palm', 0.5, 0.4)));
-  r2 = run(e2, [...repeat(6, i => H('palm', 0.5, 0.4 + (i + 1) * 0.035)), ...repeat(6, i => H('palm', 0.5, 0.61 - (i + 1) * 0.035))], r2.t);
-  assert.deepEqual(types(r2), ['minimise']);
+  r = run(e2, repeat(10, i => H('palm', 0.5, 0.8 - i * 0.04)));
+  assert.equal(scrolled(r), 0, 'raising the hand (no rest)');
+});
+
+test('closing the hand stops scrolling, so it can be moved back (like lifting a mouse)', () => {
+  const e = createEngine();
+  let r = run(e, repeat(8, () => H('palm', 0.5, 0.5)));
+  r = run(e, repeat(8, i => H('palm', 0.5, 0.5 - (i + 1) * 0.015)), r.t);
+  r = run(e, repeat(4, () => H('fist', 0.5, 0.38)), r.t);
+  r = run(e, repeat(10, i => H('fist', 0.5, 0.38 + (i + 1) * 0.012)), r.t);
+  assert.equal(scrolled(r), 0, 'moving the closed hand back does not scroll');
+});
+
+test('swipe left (after a rest) still goes back, and does not scroll', () => {
+  const e = createEngine();
+  let r = run(e, repeat(8, () => H('palm', 0.5, 0.45)));
+  r = run(e, repeat(6, i => H('palm', 0.5 + (i + 1) * 0.05, 0.45)), r.t);
+  assert.deepEqual(types(r), ['back']);
+});
+
+test('once scrolling, sideways drift never triggers back; a right swipe does nothing', () => {
+  const e = createEngine();
+  let r = run(e, repeat(8, () => H('palm', 0.5, 0.5)));
+  r = run(e, repeat(6, i => H('palm', 0.5, 0.5 - (i + 1) * 0.015)), r.t);
+  r = run(e, repeat(6, i => H('palm', 0.5 + (i + 1) * 0.05, 0.41)), r.t);
+  assert.ok(!types(r).includes('back'));
+  const e2 = createEngine();
+  let r2 = run(e2, repeat(8, () => H('palm', 0.4, 0.45)));
+  r2 = run(e2, repeat(6, i => H('palm', 0.4 - (i + 1) * 0.05, 0.45)), r2.t);
+  assert.ok(!types(r2).includes('back'));
 });
 
 test('pointing while moving fast never counts as a swipe', () => {

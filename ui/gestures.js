@@ -5,8 +5,7 @@
 // should move, and actions for the computer:
 //   down / up      left mouse button (a quick pinch = down + up = click; hold = drag)
 //   back           open palm swiped left
-//   minimise       open palm swiped down
-//   restore        open palm swiped up
+//   scroll (delta) open palm moved up or down: the page follows the hand (wheel units)
 //   zoom (steps)   both hands pinching, moved apart (+) or together (-)
 //
 // Modes:
@@ -14,7 +13,7 @@
 //   ready     hand in view, relaxed: the cursor stays where it is
 //   pointing  index finger out: the cursor follows the hand
 //   pressing  thumb and index pinched: mouse button down (moving drags)
-//   palm      open palm: swipes; the cursor stays put
+//   palm      open palm: scroll and swipe back; the cursor stays put
 //   zooming   both hands pinching
 
 /** Cursor feel presets. Each pairs a One Euro filter (strong smoothing when the hand is still,
@@ -42,14 +41,17 @@ export const DEFAULTS = {
   pressDelayMs: 110,
   clickFreezeMs: 220,
   clickFreezeMove: 0.02, // screen widths
-  // Palm swipes: the palm must rest still briefly first (so raising a hand never swipes),
-  // then travel far enough, fast enough, mostly in one direction.
+  // Open palm: it must rest still briefly first (so raising a hand never scrolls or swipes).
+  // Then a quick sideways swipe left = back, and moving up or down scrolls.
   armStillMs: 160,
   armSpeed: 0.35,        // frame widths per second counts as "still"
   swipeMs: 450,
   swipeDist: 0.13,       // frame heights
   swipeRatio: 1.6,       // main direction vs the other
   swipeCooldownMs: 700,
+  scrollStart: 0.025,    // frame heights of up/down movement before scrolling begins
+  scrollGain: 2000,      // wheel units per screen height of hand movement (120 = one notch)
+  scrollMin: 20,         // send scroll in pieces at least this big
   // Two-hand zoom: one zoom notch per this much change in the distance between the hands.
   zoomStep: 1.12,
   pinchOn: 0.30,     // thumb-index gap / hand size below this starts a pinch
@@ -171,6 +173,7 @@ export function createEngine(options = {}) {
   const cfg = { ...DEFAULTS, ...feel, ...options, box: { ...DEFAULTS.box, ...(options.box || {}) } };
   const fx = new OneEuro(cfg.minCutoff, cfg.beta, cfg.dCutoff);
   const fy = new OneEuro(cfg.minCutoff, cfg.beta, cfg.dCutoff);
+  const sfy = new OneEuro(1.5, 0.05, 1.0); // palm height while scrolling
   let held = null;                 // dead-zone position
   let mode = 'lost', pending = null, pendingCount = 0, lastSeen = -Infinity;
   let pos = { x: 0.5, y: 0.5 };
@@ -227,7 +230,7 @@ export function createEngine(options = {}) {
       press = { t0: t, at: { ...pos }, down: false, free: false };
       events.push({ type: 'pinchStart', raw: slots[primary].a });
     }
-    if (next === 'palm') palm = { stillSince: null, armed: false, trail: [], last: null };
+    if (next === 'palm') { palm = { stillSince: null, armed: false, trail: [], last: null, scrolling: false, lastY: 0, acc: 0 }; sfy.reset(); }
     mode = next;
   }
 
@@ -243,27 +246,37 @@ export function createEngine(options = {}) {
       } else palm.stillSince = null;
       return;
     }
+    // Hand height in screen units (through the control area, not clamped), smoothed.
+    const sy = sfy.filter(((p.y - cfg.box.y0) / (cfg.box.y1 - cfg.box.y0)) * 1000, t) / 1000;
+    if (palm.scrolling) {
+      // The page follows the hand, like dragging a touch screen: hand up = page up (scrolls down).
+      palm.acc += (sy - palm.lastY) * cfg.scrollGain;
+      palm.lastY = sy;
+      if (Math.abs(palm.acc) >= cfg.scrollMin) {
+        const delta = Math.trunc(palm.acc);
+        palm.acc -= delta;
+        events.push({ type: 'scroll', delta });
+      }
+      return;
+    }
     palm.trail.push({ ...p, t });
     palm.trail = palm.trail.filter(q => t - q.t <= cfg.swipeMs);
     const first = palm.trail[0];
     const dx = (p.x - first.x) * aspect, dy = p.y - first.y;
     const ax = Math.abs(dx), ay = Math.abs(dy);
-    let action = null;
-    if (ax > cfg.swipeDist && ax > ay * cfg.swipeRatio) action = dx < 0 ? 'back' : null; // right swipe: nothing yet
-    else if (ay > cfg.swipeDist && ay > ax * cfg.swipeRatio) action = dy > 0 ? 'minimise' : 'restore';
-    if (action) {
-      events.push({ type: action });
+    if (ax > cfg.swipeDist && ax > ay * cfg.swipeRatio) {
+      if (dx < 0) { events.push({ type: 'back' }); cooldownUntil = t + cfg.swipeCooldownMs; } // right swipe: nothing yet
       palm.armed = false; palm.stillSince = null; palm.trail = [];
-      cooldownUntil = t + cfg.swipeCooldownMs;
-    } else if (ax > cfg.swipeDist) { // a right swipe: re-arm so it can't turn into something else
-      palm.armed = false; palm.stillSince = null; palm.trail = [];
+    } else if (ay > cfg.scrollStart && ay > ax * 1.2) {
+      palm.scrolling = true;
+      palm.lastY = sy;
     }
   }
 
   function out(events, extra = {}) {
     const move = mode === 'pointing' || (mode === 'pressing' && press?.free);
     const at = mode === 'pressing' && press && !press.free ? press.at : pos;
-    return { mode, x: at.x, y: at.y, move, events, palm: palm ? { armed: palm.armed } : null, zoom: null, ...extra };
+    return { mode, x: at.x, y: at.y, move, events, palm: palm ? { armed: palm.armed, scrolling: palm.scrolling } : null, zoom: null, ...extra };
   }
 
   return {

@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 //! Air Pen: control your computer with hand gestures.
-//! Point to move the cursor, pinch to click, open-palm swipes for back / minimise / restore,
+//! Point to move the cursor, pinch to click, open palm to scroll (swipe left for back),
 //! two-hand pinch to zoom.
 //!
 //! Three windows:
@@ -162,13 +162,8 @@ fn nav_back() -> Result<(), String> {
 }
 
 #[tauri::command]
-fn nav_minimise() -> Result<(), String> {
-    input::minimise()
-}
-
-#[tauri::command]
-fn nav_restore() -> Result<(), String> {
-    input::restore()
+fn nav_scroll(delta: i32) -> Result<(), String> {
+    input::scroll(delta)
 }
 
 /// Lines from the web side, printed with the app's own output (for diagnosing problems).
@@ -201,7 +196,7 @@ fn register_hotkeys(app: &AppHandle) {
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let pen = CheckMenuItem::with_id(app, "pen", "Air pen on", true, false, None::<&str>)?;
-    let hint = MenuItem::with_id(app, "hint", "Point to move · pinch to click · palm swipes · two hands to zoom", false, None::<&str>)?;
+    let hint = MenuItem::with_id(app, "hint", "Point to move · pinch to click · open palm to scroll · two hands to zoom", false, None::<&str>)?;
     let version = MenuItem::with_id(app, "version", format!("Version {}", app.package_info().version), false, None::<&str>)?;
     let setup = MenuItem::with_id(app, "setup", "Setup and calibration…", true, None::<&str>)?;
     let pill = MenuItem::with_id(app, "pill", "Show the pill", true, None::<&str>)?;
@@ -339,8 +334,7 @@ fn main() {
             nav_button,
             nav_zoom,
             nav_back,
-            nav_minimise,
-            nav_restore,
+            nav_scroll,
             quit
         ])
         .setup(|app| {

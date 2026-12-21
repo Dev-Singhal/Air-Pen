@@ -1,4 +1,4 @@
-//! Controls the computer from gestures: cursor, clicks, zoom, back, minimise and restore.
+//! Controls the computer from gestures: cursor, clicks, scrolling, zoom and back.
 //!
 //! Windows only for now. On other systems every action reports that it isn't supported,
 //! so the rest of the app still runs (useful for testing the interface).
@@ -15,8 +15,6 @@ static SCREEN: Mutex<(i32, i32, i32, i32)> = Mutex::new((0, 0, 1920, 1080));
 /// Where the cursor should go, and when that was last updated.
 static TARGET: Mutex<Option<((f64, f64), Instant)>> = Mutex::new(None);
 static GLIDER: AtomicBool = AtomicBool::new(false);
-/// Windows we minimised, newest last (stored as raw handles).
-static MINIMISED: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 
 pub fn set_screen(x: i32, y: i32, w: u32, h: u32) {
     *SCREEN.lock().unwrap() = (x, y, w as i32, h as i32);
@@ -83,42 +81,20 @@ pub fn back() -> Result<(), String> {
     platform::alt_left()
 }
 
-/// Minimise the window in front. Returns its handle so it can be restored later.
-pub fn minimise() -> Result<(), String> {
-    let hwnd = platform::minimise_foreground()?;
-    let mut list = MINIMISED.lock().unwrap();
-    list.retain(|h| *h != hwnd);
-    list.push(hwnd);
-    if list.len() > 20 {
-        list.remove(0);
-    }
-    Ok(())
-}
-
-/// Bring back the window minimised most recently (skipping any that were closed or restored).
-pub fn restore() -> Result<(), String> {
-    loop {
-        let Some(hwnd) = MINIMISED.lock().unwrap().pop() else {
-            return Err("No minimised window to bring back".into());
-        };
-        if platform::restore(hwnd)? {
-            return Ok(());
-        }
-    }
+/// Scroll by `delta` wheel units (120 = one notch; positive = up). Smaller pieces give smooth
+/// scrolling in apps that support it (browsers, Office, most modern apps).
+pub fn scroll(delta: i32) -> Result<(), String> {
+    platform::wheel(delta)
 }
 
 #[cfg(windows)]
 mod platform {
-    use windows_sys::Win32::Foundation::{HWND, POINT};
-    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
         MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_MENU,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetAncestor, GetCursorPos, GetForegroundWindow, GetShellWindow, GetWindowThreadProcessId, IsIconic, IsWindow,
-        IsWindowVisible, SetCursorPos, SetForegroundWindow, ShowWindow, GA_ROOT, SW_MINIMIZE, SW_RESTORE, WHEEL_DELTA,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos, WHEEL_DELTA};
 
     pub fn cursor() -> Option<(i32, i32)> {
         let mut p = POINT { x: 0, y: 0 };
@@ -161,6 +137,13 @@ mod platform {
         send(&[mouse(if down { MOUSEEVENTF_LEFTDOWN } else { MOUSEEVENTF_LEFTUP }, 0)])
     }
 
+    pub fn wheel(delta: i32) -> Result<(), String> {
+        if delta == 0 {
+            return Ok(());
+        }
+        send(&[mouse(MOUSEEVENTF_WHEEL, delta as u32)]) // negative values wrap, as the API expects
+    }
+
     pub fn ctrl_wheel(steps: i32) -> Result<(), String> {
         if steps == 0 {
             return Ok(());
@@ -171,46 +154,6 @@ mod platform {
 
     pub fn alt_left() -> Result<(), String> {
         send(&[key(VK_MENU, false, false), key(VK_LEFT, false, true), key(VK_LEFT, true, true), key(VK_MENU, true, false)])
-    }
-
-    /// The top-level window in front, unless it's the desktop, the taskbar's shell or one of ours.
-    fn foreground() -> Option<HWND> {
-        unsafe {
-            let fg = GetForegroundWindow();
-            if fg.is_null() {
-                return None;
-            }
-            let root = GetAncestor(fg, GA_ROOT);
-            let hwnd = if root.is_null() { fg } else { root };
-            if hwnd == GetShellWindow() || IsWindowVisible(hwnd) == 0 {
-                return None;
-            }
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, &mut pid);
-            if pid == GetCurrentProcessId() {
-                return None;
-            }
-            Some(hwnd)
-        }
-    }
-
-    pub fn minimise_foreground() -> Result<isize, String> {
-        let hwnd = foreground().ok_or("No window in front to minimise")?;
-        unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
-        Ok(hwnd as isize)
-    }
-
-    /// Restores the window. Ok(false) if it no longer exists or isn't minimised any more.
-    pub fn restore(raw: isize) -> Result<bool, String> {
-        let hwnd = raw as HWND;
-        unsafe {
-            if IsWindow(hwnd) == 0 || IsIconic(hwnd) == 0 {
-                return Ok(false);
-            }
-            ShowWindow(hwnd, SW_RESTORE);
-            SetForegroundWindow(hwnd);
-        }
-        Ok(true)
     }
 }
 
@@ -230,10 +173,7 @@ mod platform {
     pub fn alt_left() -> Result<(), String> {
         Err(NOT_YET.into())
     }
-    pub fn minimise_foreground() -> Result<isize, String> {
-        Err(NOT_YET.into())
-    }
-    pub fn restore(_raw: isize) -> Result<bool, String> {
+    pub fn wheel(_delta: i32) -> Result<(), String> {
         Err(NOT_YET.into())
     }
 }
