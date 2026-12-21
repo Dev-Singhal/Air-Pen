@@ -10,6 +10,7 @@
 //! - `overlay`: transparent, click-through, always on top, covering the screen. Draws the
 //!   gesture feedback (cursor ring, click ripple, swipe and zoom hints).
 //! - `setup`: first-run guide and calibration.
+//!
 //! The pill and setup window can be hidden from screen capture.
 
 mod input;
