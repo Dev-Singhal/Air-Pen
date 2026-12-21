@@ -1,0 +1,216 @@
+// Air Pen gesture engine. Pure logic, no DOM: hand landmarks in, pen state out.
+//
+// Input: MediaPipe's 21 hand landmarks (x, y in 0..1 of the camera frame).
+// Output, per frame: the pen mode, the pen position (0..1 of the screen) and
+// events (stroke start/point/end, undo).
+//
+// Modes:
+//   off      engine not running
+//   lost     no hand in view
+//   paused   open palm: nothing draws, the cursor dims
+//   ready    hand in view, not drawing, not pointing
+//   pointing index finger out: laser pointer
+//   drawing  thumb and index pinched: ink
+
+export const LM = {
+  WRIST: 0, THUMB_MCP: 2, THUMB_IP: 3, THUMB_TIP: 4,
+  INDEX_MCP: 5, INDEX_PIP: 6, INDEX_TIP: 8,
+  MIDDLE_MCP: 9, MIDDLE_PIP: 10, MIDDLE_TIP: 12,
+  RING_PIP: 14, RING_TIP: 16, PINKY_PIP: 18, PINKY_TIP: 20,
+};
+
+export const DEFAULTS = {
+  // Comfortable box in front of you (mirrored camera coords, 0..1) mapped to the whole screen.
+  box: { x0: 0.22, y0: 0.18, x1: 0.78, y1: 0.68 },
+  pinchOn: 0.30,     // thumb-index gap / hand size below this starts a pinch
+  pinchOff: 0.45,    // ...above this ends it (gap between = hysteresis, no flicker)
+  pinchFrames: 2,    // frames a pinch change must hold
+  modeFrames: 3,     // frames other mode changes must hold
+  lostMs: 250,       // no hand for this long = lost
+  releaseTrim: 0.06, // drop trailing points where the fingers had begun to open (pinch ratio above pinchOn - this)
+  minStrokePoints: 2,
+  swipeMs: 380,      // open-palm swipe left within this time = undo
+  swipeDx: 0.22,
+  swipeMaxDy: 0.12,
+  swipeCooldownMs: 900,
+  // One Euro filter (smoothing), in units of 1/1000 of the screen.
+  minCutoff: 1.0,
+  beta: 0.012,
+  dCutoff: 1.0,
+};
+
+// ---- small vector helpers (aspect-corrected: x scaled by frame width/height) ----
+function d(a, b, aspect) {
+  const dx = (a.x - b.x) * aspect, dy = a.y - b.y;
+  return Math.hypot(dx, dy);
+}
+
+/** Hand size: wrist to middle knuckle. Every distance is measured relative to it. */
+export function handScale(lm, aspect = 1) {
+  return Math.max(1e-6, d(lm[LM.WRIST], lm[LM.MIDDLE_MCP], aspect));
+}
+
+/** A finger counts as out when its tip is clearly farther from the wrist than its middle joint. */
+export function extended(lm, tip, pip, aspect = 1) {
+  const w = lm[LM.WRIST];
+  return d(lm[tip], w, aspect) > d(lm[pip], w, aspect) * 1.15;
+}
+
+export function pinchRatio(lm, aspect = 1) {
+  return d(lm[LM.THUMB_TIP], lm[LM.INDEX_TIP], aspect) / handScale(lm, aspect);
+}
+
+/** What the hand is doing in this frame, before smoothing over time. */
+export function classify(lm, aspect = 1) {
+  const index = extended(lm, LM.INDEX_TIP, LM.INDEX_PIP, aspect);
+  const middle = extended(lm, LM.MIDDLE_TIP, LM.MIDDLE_PIP, aspect);
+  const ring = extended(lm, LM.RING_TIP, LM.RING_PIP, aspect);
+  const pinky = extended(lm, LM.PINKY_TIP, LM.PINKY_PIP, aspect);
+  // A fist with the thumb resting on the index finger also brings the two tips together.
+  // A real pinch keeps the index finger reaching out, so a curled index never counts.
+  const reach = d(lm[LM.INDEX_TIP], lm[LM.WRIST], aspect) / handScale(lm, aspect);
+  const pr = reach > 1.05 ? pinchRatio(lm, aspect) : 1;
+  const palm = index && middle && ring && pinky && pr > 0.55;
+  const point = index && !middle && !ring && !pinky;
+  return { pr, reach, palm, point, fingers: { index, middle, ring, pinky } };
+}
+
+/** Pen position in the camera frame: the index-finger knuckle, mirrored like a selfie.
+ *  The knuckle moves with your hand but barely moves when the fingers pinch, point or open,
+ *  so changing gesture never drags the pen (fingertips jump a few centimetres when you pinch). */
+export function anchor(lm) {
+  const k = lm[LM.INDEX_MCP];
+  return { x: 1 - k.x, y: k.y };
+}
+
+export function mapToScreen(p, box) {
+  const x = (p.x - box.x0) / (box.x1 - box.x0);
+  const y = (p.y - box.y0) / (box.y1 - box.y0);
+  return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+}
+
+// ---- One Euro filter: steady when slow, responsive when fast ----
+class LowPass {
+  constructor() { this.y = null; }
+  f(x, a) { this.y = this.y === null ? x : a * x + (1 - a) * this.y; return this.y; }
+}
+const alpha = (cutoff, dt) => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+
+export class OneEuro {
+  constructor(minCutoff, beta, dCutoff) {
+    Object.assign(this, { minCutoff, beta, dCutoff });
+    this.x = new LowPass(); this.dx = new LowPass(); this.last = null; this.t = null;
+  }
+  reset() { this.x = new LowPass(); this.dx = new LowPass(); this.last = null; this.t = null; }
+  filter(v, tMs) {
+    if (this.t === null) { this.t = tMs; this.last = v; return this.x.f(v, 1); }
+    const dt = Math.max(1e-3, (tMs - this.t) / 1000);
+    this.t = tMs;
+    const dv = this.dx.f((v - this.last) / dt, alpha(this.dCutoff, dt));
+    this.last = v;
+    return this.x.f(v, alpha(this.minCutoff + this.beta * Math.abs(dv), dt));
+  }
+}
+
+/** Calibration box from two pinches (top-left, bottom-right), with a little margin. */
+export function boxFromCorners(a, b) {
+  const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x);
+  const y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+  if (x1 - x0 < 0.12 || y1 - y0 < 0.12) return null; // too small to draw with
+  return { x0, y0, x1, y1 };
+}
+
+export function createEngine(options = {}) {
+  const cfg = { ...DEFAULTS, ...options, box: { ...DEFAULTS.box, ...(options.box || {}) } };
+  const fx = new OneEuro(cfg.minCutoff, cfg.beta, cfg.dCutoff);
+  const fy = new OneEuro(cfg.minCutoff, cfg.beta, cfg.dCutoff);
+  let mode = 'lost', pending = null, pendingCount = 0;
+  let pinching = false, pinchCount = 0, pinchFrom = null; // where the pinch began, before it was confirmed
+  let lastSeen = -Infinity, pos = { x: 0.5, y: 0.5 }, rawPos = { x: 0.5, y: 0.5 };
+  let stroke = null; // points [x, y, t]
+  let palmTrail = [], lastSwipe = -Infinity;
+
+  function setMode(next, events, t) {
+    if (next === mode) return;
+    if (mode === 'drawing') endStroke(events);
+    if (next === 'drawing') {
+      // Start from where the fingers first met, not where the pinch was confirmed a frame or two later.
+      const p0 = pinchFrom || pos;
+      stroke = [[p0.x, p0.y, t, 0]];
+      events.push({ type: 'strokeStart', x: p0.x, y: p0.y });
+    }
+    if (next !== 'paused') palmTrail = [];
+    mode = next;
+  }
+
+  function endStroke(events) {
+    if (!stroke) return;
+    // Opening the fingers to lift the pen drags it a little. Drop the points recorded
+    // after the opening began (the pinch ratio was already climbing), not a fixed time,
+    // so short strokes such as arrowheads survive.
+    let n = stroke.length;
+    while (n > cfg.minStrokePoints && stroke[n - 1][3] > cfg.pinchOn - cfg.releaseTrim) n--;
+    const pts = stroke.slice(0, n);
+    events.push({ type: 'strokeEnd', points: pts.map(p => [p[0], p[1]]) });
+    stroke = null;
+  }
+
+  function detectSwipe(t, events) {
+    palmTrail = palmTrail.filter(p => t - p.t <= cfg.swipeMs);
+    if (palmTrail.length < 3 || t - lastSwipe < cfg.swipeCooldownMs) return;
+    const first = palmTrail[0], last = palmTrail[palmTrail.length - 1];
+    if (first.x - last.x > cfg.swipeDx && Math.abs(last.y - first.y) < cfg.swipeMaxDy) {
+      lastSwipe = t; palmTrail = [];
+      events.push({ type: 'undo' });
+    }
+  }
+
+  return {
+    get mode() { return mode; },
+    get config() { return cfg; },
+    setBox(box) { cfg.box = { ...box }; },
+    /** Feed one camera frame. `lm` is the 21 landmarks or null; `aspect` = frame width / height. */
+    update(lm, tMs, aspect = 16 / 9) {
+      const events = [];
+      if (!lm) {
+        if (tMs - lastSeen > cfg.lostMs) {
+          setMode('lost', events, tMs);
+          pinching = false; pinchCount = 0; fx.reset(); fy.reset();
+        }
+        return { mode, x: pos.x, y: pos.y, events };
+      }
+      lastSeen = tMs;
+      const c = classify(lm, aspect);
+
+      // Pinch with hysteresis, held for a couple of frames either way.
+      const wantPinch = pinching ? c.pr < cfg.pinchOff : c.pr < cfg.pinchOn;
+      const a = anchor(lm);
+      rawPos = mapToScreen(a, cfg.box);
+      pos = { x: fx.filter(rawPos.x * 1000, tMs) / 1000, y: fy.filter(rawPos.y * 1000, tMs) / 1000 };
+
+      if (wantPinch !== pinching) {
+        if (pinchCount === 0 && wantPinch) pinchFrom = { ...pos };
+        if (++pinchCount >= cfg.pinchFrames) { pinching = wantPinch; pinchCount = 0; }
+      } else { pinchCount = 0; if (!pinching) pinchFrom = null; }
+
+      const target = pinching ? 'drawing' : c.palm ? 'paused' : c.point ? 'pointing' : 'ready';
+      if (target === 'drawing' || mode === 'drawing') {
+        // Pinch already debounced: act at once so the first and last ink isn't lost.
+        pending = null; pendingCount = 0;
+        setMode(target, events, tMs);
+      } else if (target !== mode) {
+        if (target === pending) { if (++pendingCount >= cfg.modeFrames) { setMode(target, events, tMs); pending = null; } }
+        else { pending = target; pendingCount = 1; if (mode === 'lost') { setMode(target, events, tMs); pending = null; } }
+      } else { pending = null; pendingCount = 0; }
+
+      if (mode === 'drawing' && stroke) {
+        stroke.push([pos.x, pos.y, tMs, c.pr]);
+        pinchFrom = null;
+        events.push({ type: 'strokePoint', x: pos.x, y: pos.y });
+      }
+      if (c.palm) { palmTrail.push({ x: 1 - lm[LM.MIDDLE_MCP].x, y: lm[LM.MIDDLE_MCP].y, t: tMs }); detectSwipe(tMs, events); }
+
+      return { mode, x: pos.x, y: pos.y, raw: a, pinch: c.pr, events };
+    },
+  };
+}

@@ -1,0 +1,146 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { classify, pinchRatio, createEngine, mapToScreen, boxFromCorners, OneEuro, DEFAULTS } from '../ui/gestures.js';
+import { makeHand, jitter } from '../ui/sim-hand.js';
+
+const A = 16 / 9;
+const FRAME = 33; // ~30 fps
+
+function run(engine, frames, t0 = 0) {
+  const out = []; let t = t0;
+  for (const lm of frames) { out.push(engine.update(lm, t, A)); t += FRAME; }
+  return { out, t, events: out.flatMap(o => o.events) };
+}
+const repeat = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+
+test('classifies the four poses', () => {
+  const palm = classify(makeHand({ pose: 'palm' }), A);
+  assert.ok(palm.palm && !palm.point, 'palm');
+  const point = classify(makeHand({ pose: 'point' }), A);
+  assert.ok(point.point && !point.palm, 'point');
+  const pinch = classify(makeHand({ pose: 'pinch' }), A);
+  assert.ok(pinch.pr < DEFAULTS.pinchOn && !pinch.palm, `pinch ratio ${pinch.pr}`);
+  const fist = classify(makeHand({ pose: 'fist' }), A);
+  assert.ok(!fist.palm && !fist.point && fist.pr > DEFAULTS.pinchOff, 'fist is not a pinch');
+});
+
+test('a fist never starts ink, even held for a while', () => {
+  const e = createEngine();
+  const r = run(e, repeat(30, i => jitter(makeHand({ pose: 'fist' }), 0.003, i + 3)));
+  assert.equal(r.events.filter(ev => ev.type === 'strokeStart').length, 0);
+});
+
+test('hand appearing goes straight to ready, pointing needs a few steady frames', () => {
+  const e = createEngine();
+  const r = run(e, [makeHand({ pose: 'fist' })]);
+  assert.equal(r.out[0].mode, 'ready');
+  const p = run(e, repeat(4, () => makeHand({ pose: 'point' })), r.t);
+  assert.deepEqual(p.out.map(o => o.mode), ['ready', 'ready', 'pointing', 'pointing']);
+});
+
+test('pinch draws a stroke; opening the fingers trims only the dragged tail', () => {
+  const e = createEngine();
+  let r = run(e, repeat(3, () => makeHand({ pose: 'point', cx: 0.4, cy: 0.4 })));
+  const draw = repeat(20, i => makeHand({ pose: 'pinch', cx: 0.4 + i * 0.01, cy: 0.4 }));
+  r = run(e, draw, r.t);
+  assert.equal(r.events[0].type, 'strokeStart');
+  assert.ok(r.events.filter(ev => ev.type === 'strokePoint').length >= 18);
+  // Fingers open over a few frames while the hand keeps moving (the drag we want gone).
+  const opening = [0.12, 0.22, 0.32, 0.42, 0.55, 0.7].map((gap, i) => makeHand({ pose: 'pinch', gap, cx: 0.6 + i * 0.02, cy: 0.4 }));
+  r = run(e, [...opening, ...repeat(3, () => makeHand({ pose: 'point', cx: 0.75, cy: 0.4 }))], r.t);
+  const end = r.events.find(ev => ev.type === 'strokeEnd');
+  assert.ok(end, 'stroke ended');
+  assert.ok(end.points.length >= 20 && end.points.length <= 22, `kept ${end.points.length} points`);
+  const lastX = end.points.at(-1)[0];
+  assert.ok(lastX < 0.6, `dragged tail removed (last x ${lastX})`);
+  assert.equal(e.mode, 'pointing');
+});
+
+test('short strokes such as arrowheads survive', () => {
+  const e = createEngine();
+  let r = run(e, repeat(3, () => makeHand({ pose: 'fist' })));
+  r = run(e, [...repeat(5, i => makeHand({ pose: 'pinch', cx: 0.5 + i * 0.01 })), ...repeat(3, () => makeHand({ pose: 'fist' }))], r.t);
+  const end = r.events.find(ev => ev.type === 'strokeEnd');
+  assert.ok(end && end.points.length >= 4, `kept ${end?.points.length}`);
+});
+
+test('pinch hysteresis: a gap between the thresholds does not flicker', () => {
+  const e = createEngine();
+  let r = run(e, repeat(3, () => makeHand({ pose: 'pinch', gap: 0.05 })));
+  assert.equal(e.mode, 'drawing');
+  // Open the gap to a ratio between pinchOn and pinchOff: still drawing.
+  const mid = (DEFAULTS.pinchOn + DEFAULTS.pinchOff) / 2 * 0.9; // gap in hand sizes ≈ ratio * 0.9
+  r = run(e, repeat(5, () => makeHand({ pose: 'pinch', gap: mid })), r.t);
+  assert.ok(r.out.every(o => o.mode === 'drawing'), 'still drawing');
+  // One stray wide frame is ignored too.
+  r = run(e, [makeHand({ pose: 'palm' }), makeHand({ pose: 'pinch', gap: 0.05 })], r.t);
+  assert.ok(r.out.every(o => o.mode === 'drawing'), 'one stray frame ignored');
+});
+
+test('losing the hand ends the stroke, but a one-frame dropout does not', () => {
+  const e = createEngine();
+  let r = run(e, repeat(4, () => makeHand({ pose: 'pinch' })));
+  r = run(e, [null], r.t);
+  assert.equal(e.mode, 'drawing', 'short dropout keeps drawing');
+  r = run(e, repeat(10, () => null), r.t);
+  assert.equal(e.mode, 'lost');
+  assert.ok(r.events.some(ev => ev.type === 'strokeEnd'));
+});
+
+test('open palm pauses; a quick swipe left undoes once, a slow one does not', () => {
+  const e = createEngine();
+  // Camera coords are mirrored: moving left on screen = camera x increasing.
+  let r = run(e, repeat(4, () => makeHand({ pose: 'palm', cx: 0.4 })));
+  assert.equal(e.mode, 'paused');
+  r = run(e, repeat(8, i => makeHand({ pose: 'palm', cx: 0.4 + i * 0.045 })), r.t);
+  assert.equal(r.events.filter(ev => ev.type === 'undo').length, 1, 'fast swipe = one undo');
+  const e2 = createEngine();
+  const r2 = run(e2, repeat(40, i => makeHand({ pose: 'palm', cx: 0.4 + i * 0.008 })));
+  assert.equal(r2.events.filter(ev => ev.type === 'undo').length, 0, 'slow drift = no undo');
+});
+
+test('pinching does not count as a palm swipe', () => {
+  const e = createEngine();
+  const r = run(e, repeat(10, i => makeHand({ pose: 'pinch', cx: 0.3 + i * 0.05 })));
+  assert.equal(r.events.filter(ev => ev.type === 'undo').length, 0);
+});
+
+test('mapping: box corners reach screen corners, mirrored, clamped', () => {
+  const b = DEFAULTS.box;
+  assert.deepEqual(mapToScreen({ x: b.x0, y: b.y0 }, b), { x: 0, y: 0 });
+  assert.deepEqual(mapToScreen({ x: b.x1, y: b.y1 }, b), { x: 1, y: 1 });
+  assert.deepEqual(mapToScreen({ x: -1, y: 2 }, b), { x: 0, y: 1 });
+  // Hand on the camera's left side (x small) is on the user's right → screen right.
+  const e = createEngine({ minCutoff: 1000 });
+  const o = e.update(makeHand({ pose: 'point', cx: 0.3, cy: 0.4 }), 0, A);
+  assert.ok(o.x > 0.75, `x ${o.x}`);
+});
+
+test('calibration box rejects corners that are too close', () => {
+  assert.equal(boxFromCorners({ x: 0.4, y: 0.4 }, { x: 0.45, y: 0.6 }), null);
+  assert.deepEqual(boxFromCorners({ x: 0.7, y: 0.6 }, { x: 0.3, y: 0.2 }), { x0: 0.3, y0: 0.2, x1: 0.7, y1: 0.6 });
+});
+
+test('smoothing: a still hand with tracker jitter gives a much steadier pen', () => {
+  const f = new OneEuro(DEFAULTS.minCutoff, DEFAULTS.beta, DEFAULTS.dCutoff);
+  let s = 7; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647 - 0.5; };
+  const inp = [], out = [];
+  for (let i = 0; i < 120; i++) { const v = 500 + rnd() * 12; inp.push(v); out.push(f.filter(v, i * FRAME)); }
+  const sd = a => { const m = a.reduce((x, y) => x + y) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length); };
+  assert.ok(sd(out.slice(30)) < sd(inp.slice(30)) / 3, `in ${sd(inp)} out ${sd(out.slice(30))}`);
+});
+
+test('smoothing still follows a fast move closely', () => {
+  const e = createEngine();
+  let last;
+  for (let i = 0; i <= 15; i++) last = e.update(makeHand({ pose: 'point', cx: 0.7 - i * 0.025, cy: 0.4 }), i * FRAME, A);
+  const target = mapToScreen({ x: 1 - (0.7 - 15 * 0.025), y: 0.4 - 0 }, DEFAULTS.box).x;
+  assert.ok(Math.abs(last.x - target) < 0.06, `lag ${Math.abs(last.x - target)}`);
+});
+
+test('real-world jitter does not create phantom strokes while pointing', () => {
+  const e = createEngine();
+  const r = run(e, repeat(90, i => jitter(makeHand({ pose: 'point', cx: 0.5, cy: 0.4 }), 0.004, i + 1)));
+  assert.equal(r.events.filter(ev => ev.type === 'strokeStart').length, 0);
+  assert.ok(pinchRatio(makeHand({ pose: 'point' }), A) > DEFAULTS.pinchOff);
+});

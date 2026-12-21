@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Air Pen</title>
+<link rel="stylesheet" href="pill.css">
+</head>
+<body>
+<div class="pill" id="pill" data-mode="off">
+  <button class="cam" id="power" title="Turn Air Pen on or off">
+    <video id="video" playsinline muted></video>
+    <svg class="pen-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l3.6-.9L19 7.7a2 2 0 0 0 0-2.8l-.9-.9a2 2 0 0 0-2.8 0L3.9 15.4 3 19z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 6l4 4" stroke="currentColor" stroke-width="1.8"/></svg>
+    <span class="ring"></span>
+  </button>
+  <div class="text" data-tauri-drag-region>
+    <div class="title" id="title" data-tauri-drag-region>Air Pen is off</div>
+    <div class="hint" id="hint" data-tauri-drag-region>Ctrl + Alt + P to start</div>
+  </div>
+  <button class="swatch" id="swatch" title="Ink colour"><span></span></button>
+  <button class="size" id="size" title="Pen size"><span></span></button>
+  <button class="more" id="more" title="Setup and calibration">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+  </button>
+</div>
+<script type="module" src="pill.js"></script>
+</body>
+</html>

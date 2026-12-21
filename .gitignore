@@ -1,0 +1,5 @@
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+# Fetched by scripts/fetch-vendor.mjs (large, and licensed separately)
+ui/vendor/mediapipe/

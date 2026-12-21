@@ -1,0 +1,314 @@
+// Hide the console window on Windows release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+//! Air Pen: draw on your screen with hand gestures, for teaching on video calls.
+//!
+//! Three windows:
+//! - `pill`: the small control pill. Runs the camera and hand tracking, owns the pen state.
+//!   Hidden from screen capture, so students never see it.
+//! - `overlay`: transparent, click-through, always on top, covering the screen. Draws the ink.
+//!   Deliberately NOT hidden from capture: screen shares and recordings must show the ink.
+//! - `setup`: first-run guide and calibration. Hidden from capture.
+
+use std::str::FromStr;
+use std::sync::Mutex;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::webview::{PermissionKind, PermissionResponse};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, Wry,
+};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+/// Hotkeys and the command each sends to the pill. CommandOrControl = Cmd on Mac, Ctrl elsewhere.
+const HOTKEYS: &[(&str, &str)] = &[
+    ("CommandOrControl+Alt+P", "toggle"),
+    ("CommandOrControl+Alt+Z", "undo"),
+    ("CommandOrControl+Alt+X", "clear"),
+    ("CommandOrControl+Alt+T", "size"),
+    ("CommandOrControl+Alt+L", "fade"),
+    ("CommandOrControl+Alt+1", "color:0"),
+    ("CommandOrControl+Alt+2", "color:1"),
+    ("CommandOrControl+Alt+3", "color:2"),
+    ("CommandOrControl+Alt+4", "color:3"),
+    ("CommandOrControl+Alt+5", "color:4"),
+];
+
+struct AppState {
+    hotkeys: Mutex<Vec<(Shortcut, &'static str)>>,
+    pen_item: Mutex<Option<CheckMenuItem<Wry>>>,
+}
+
+/// Only our own windows can ask for the camera, and only the camera.
+fn camera_only(_: tauri::Webview<Wry>, kind: PermissionKind) -> PermissionResponse {
+    match kind {
+        PermissionKind::Camera => PermissionResponse::Allow,
+        _ => PermissionResponse::Deny,
+    }
+}
+
+/// Cover the primary display. One pixel short in height: Windows treats a borderless window
+/// that exactly covers the screen as a full-screen app (the taskbar hides, notifications pause).
+fn fit_overlay(app: &AppHandle) {
+    let Some(overlay) = app.get_webview_window("overlay") else { return };
+    let monitor = overlay.primary_monitor().ok().flatten().or_else(|| overlay.current_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let p = m.position();
+        let s = m.size();
+        let _ = overlay.set_position(PhysicalPosition::new(p.x, p.y));
+        let _ = overlay.set_size(PhysicalSize::new(s.width, s.height.saturating_sub(1)));
+    }
+}
+
+/// Pill starts near the top centre of the primary display.
+fn place_pill(app: &AppHandle, pill: &WebviewWindow) {
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let size = pill.outer_size().unwrap_or(PhysicalSize::new(340, 64));
+        let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
+        let y = m.position().y + (m.size().height as f64 * 0.04) as i32;
+        let _ = pill.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
+#[tauri::command]
+fn set_pen(app: AppHandle, enabled: bool) -> Result<(), String> {
+    if let Some(overlay) = app.get_webview_window("overlay") {
+        if enabled {
+            fit_overlay(&app);
+            overlay.show().map_err(|e| e.to_string())?;
+            // Showing can reset these on some systems: set them again every time.
+            let _ = overlay.set_ignore_cursor_events(true);
+            let _ = overlay.set_always_on_top(true);
+        } else {
+            overlay.hide().map_err(|e| e.to_string())?;
+        }
+    }
+    if let Some(item) = app.state::<AppState>().pen_item.lock().unwrap().as_ref() {
+        let _ = item.set_checked(enabled);
+    }
+    let _ = app.emit("airpen:pen-state", enabled);
+    Ok(())
+}
+
+#[tauri::command]
+fn open_setup(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("setup") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+#[tauri::command]
+fn close_setup(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("setup") {
+        let _ = w.hide();
+    }
+}
+
+/// Show or hide the pill and setup window in screen shares. The overlay is never hidden.
+#[tauri::command]
+fn set_hidden_from_capture(app: AppHandle, hidden: bool) {
+    for label in ["pill", "setup"] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.set_content_protected(hidden);
+        }
+    }
+}
+
+#[tauri::command]
+fn hotkey_labels() -> Vec<(String, String)> {
+    let cmd = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+    let alt = if cfg!(target_os = "macos") { "⌥" } else { "Alt" };
+    HOTKEYS
+        .iter()
+        .map(|(accel, name)| {
+            let key = accel.rsplit('+').next().unwrap_or("");
+            (name.to_string(), format!("{cmd} + {alt} + {key}"))
+        })
+        .collect()
+}
+
+/// Lines from the web side, printed with the app's own output (for diagnosing problems).
+#[tauri::command]
+fn ui_log(window: tauri::Window, msg: String) {
+    eprintln!("[{}] {msg}", window.label());
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
+fn register_hotkeys(app: &AppHandle) {
+    let gs = app.global_shortcut();
+    let mut list = Vec::new();
+    for (accel, name) in HOTKEYS {
+        match Shortcut::from_str(accel) {
+            Ok(sc) => {
+                if let Err(e) = gs.register(sc) {
+                    eprintln!("Could not register {accel}: {e}");
+                }
+                list.push((sc, *name));
+            }
+            Err(e) => eprintln!("Bad hotkey {accel}: {e}"),
+        }
+    }
+    *app.state::<AppState>().hotkeys.lock().unwrap() = list;
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let pen = CheckMenuItem::with_id(app, "pen", "Air pen on", true, false, None::<&str>)?;
+    let hint = MenuItem::with_id(app, "hint", "Pinch to draw · point for the laser · open palm to pause", false, None::<&str>)?;
+    let setup = MenuItem::with_id(app, "setup", "Setup and calibration…", true, None::<&str>)?;
+    let pill = MenuItem::with_id(app, "pill", "Show the pill", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Air Pen", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[&pen, &hint, &PredefinedMenuItem::separator(app)?, &setup, &pill, &PredefinedMenuItem::separator(app)?, &quit],
+    )?;
+    *app.state::<AppState>().pen_item.lock().unwrap() = Some(pen);
+    let mut tray = TrayIconBuilder::with_id("airpen").tooltip("Air Pen").menu(&menu).show_menu_on_left_click(true);
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.on_menu_event(|app, event| match event.id.as_ref() {
+        // The pill owns the pen state; it answers by calling set_pen.
+        "pen" => {
+            let _ = app.emit_to("pill", "airpen:cmd", "toggle");
+        }
+        "setup" => open_setup(app.clone()),
+        "pill" => {
+            if let Some(w) = app.get_webview_window("pill") {
+                let _ = w.show();
+                place_pill(app, &w);
+            }
+        }
+        "quit" => app.exit(0),
+        _ => {}
+    })
+    .build(app)?;
+    Ok(())
+}
+
+fn build_windows(app: &AppHandle) -> tauri::Result<()> {
+    // Overlay first, so the pill sits above it.
+    let overlay = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("overlay.html".into()))
+        .title("Air Pen ink")
+        .transparent(true)
+        .decorations(false)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .focusable(false)
+        .visible(false)
+        .visible_on_all_workspaces(true)
+        .content_protected(false)
+        .build()?;
+    // Click-through is set again every time the overlay is shown (see set_pen). GTK can only
+    // apply it to a window that has been shown, so on Linux it waits until then.
+    #[cfg(not(target_os = "linux"))]
+    let _ = overlay.set_ignore_cursor_events(true);
+    #[cfg(target_os = "linux")]
+    let _ = &overlay;
+
+    let pill = WebviewWindowBuilder::new(app, "pill", WebviewUrl::App("index.html".into()))
+        .title("Air Pen")
+        .inner_size(340.0, 64.0)
+        .transparent(true)
+        .decorations(false)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .visible_on_all_workspaces(true)
+        .content_protected(true)
+        .on_permission_request(camera_only)
+        .build()?;
+    place_pill(app, &pill);
+
+    WebviewWindowBuilder::new(app, "setup", WebviewUrl::App("setup.html".into()))
+        .title("Air Pen setup")
+        .inner_size(560.0, 660.0)
+        .min_inner_size(480.0, 560.0)
+        .center()
+        .visible(false)
+        .content_protected(true)
+        .build()?;
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("pill") {
+                let _ = w.show();
+            }
+            open_setup(app.clone());
+        }))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    let cmd = app
+                        .state::<AppState>()
+                        .hotkeys
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .find(|(sc, _)| sc == shortcut)
+                        .map(|(_, c)| *c);
+                    if let Some(cmd) = cmd {
+                        let _ = app.emit_to("pill", "airpen:cmd", cmd);
+                    }
+                })
+                .build(),
+        )
+        .on_window_event(|window, event| {
+            // Closing the setup window only hides it; Air Pen keeps running in the tray.
+            if window.label() == "setup" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+            if window.label() == "overlay" {
+                if let tauri::WindowEvent::ScaleFactorChanged { .. } = event {
+                    fit_overlay(window.app_handle());
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            set_pen,
+            open_setup,
+            close_setup,
+            set_hidden_from_capture,
+            hotkey_labels,
+            ui_log,
+            quit
+        ])
+        .setup(|app| {
+            app.manage(AppState { hotkeys: Mutex::new(Vec::new()), pen_item: Mutex::new(None) });
+            let handle = app.handle().clone();
+            build_windows(&handle)?;
+            build_tray(&handle)?;
+            register_hotkeys(&handle);
+            // AIRPEN_SIM=1 draws with a simulated hand a few seconds after launch (no camera needed).
+            if std::env::var_os("AIRPEN_SIM").is_some() {
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(4));
+                    let _ = h.emit_to("pill", "airpen:cmd", "sim");
+                });
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running Air Pen");
+}

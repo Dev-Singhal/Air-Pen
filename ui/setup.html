@@ -1,0 +1,66 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Air Pen setup</title>
+<link rel="stylesheet" href="setup.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><span class="dot"></span>Air Pen</div>
+    <ol class="steps" id="steps"><li></li><li></li><li></li><li></li></ol>
+  </header>
+
+  <!-- 1. Gestures -->
+  <section data-step="0">
+    <h1>Draw on your screen with your hand</h1>
+    <p class="lead">Air Pen watches your hand through the webcam and turns it into a pen. Everything runs on this computer: no video is saved or sent anywhere.</p>
+    <div class="gestures">
+      <figure><canvas data-pose="pinch"></canvas><figcaption><b>Pinch</b>Draw</figcaption></figure>
+      <figure><canvas data-pose="point"></canvas><figcaption><b>Point</b>Laser pointer</figcaption></figure>
+      <figure><canvas data-pose="palm"></canvas><figcaption><b>Open palm</b>Pause</figcaption></figure>
+      <figure><canvas data-pose="swipe"></canvas><figcaption><b>Palm swipe left</b>Undo</figcaption></figure>
+    </div>
+    <p class="privacy">The camera runs only while Air Pen is on. Turn it off any time with Ctrl + Alt + P.</p>
+  </section>
+
+  <!-- 2. Camera -->
+  <section data-step="1" hidden>
+    <h1>Check your camera</h1>
+    <p class="lead">Sit back so your hand fits comfortably in view, about an arm's length from the screen. Good light in front of you helps.</p>
+    <div class="stage"><canvas id="live"></canvas><div class="badge" id="liveMode">Camera off</div></div>
+    <div class="row"><button class="primary" id="camOn">Turn on the camera</button><span class="note" id="fps"></span></div>
+  </section>
+
+  <!-- 3. Calibrate -->
+  <section data-step="2" hidden>
+    <h1>Set your drawing area</h1>
+    <p class="lead">Pick a comfortable box in front of you. Small hand movements inside it cover the whole screen, so you never have to stretch.</p>
+    <div class="stage"><canvas id="calib"></canvas><div class="badge" id="calibMsg">Your current area is shown in yellow</div></div>
+    <div class="row">
+      <button class="primary" id="calibStart">Calibrate</button>
+      <button id="calibReset">Use the default</button>
+      <span class="note error" id="calibErr"></span>
+    </div>
+  </section>
+
+  <!-- 4. In class -->
+  <section data-step="3" hidden>
+    <h1>Using it in class</h1>
+    <ul class="tips">
+      <li><b>Share your entire screen</b>, not a single window. Zoom, Meet, Teams, OBS and Loom then show your ink to students. When you share one window, the ink isn't part of it.</li>
+      <li><b>Camera on in the call too?</b> If the call says your camera is busy, your computer lets only one app use it at a time. Turn your camera off in the call while you draw.</li>
+    </ul>
+    <label class="toggle"><input type="checkbox" id="hide" checked><span></span>Hide the Air Pen controls from students<small>The pill and this window won't show in screen shares or recordings. Your ink always does.</small></label>
+    <table class="keys" id="keys"></table>
+  </section>
+
+  <footer>
+    <button id="back">Back</button>
+    <button class="primary" id="next">Next</button>
+  </footer>
+</main>
+<script type="module" src="setup.js"></script>
+</body>
+</html>
