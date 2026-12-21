@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const MODE_WORDS = { lost: 'No hand in view', ready: 'Hand found', drawing: 'Pinch: drawing', pointing: 'Pointing: laser', erasing: 'Open palm: duster', off: 'Camera off' };
+const MODE_WORDS = { lost: 'No hand in view', ready: 'Hand found: relaxed', pointing: 'Pointing: moving the cursor', pressing: 'Pinch: pressing', palm: 'Open palm: ready to swipe', zooming: 'Both hands: zooming', off: 'Camera off' };
 
 let step = 0, last = null, enabled = false;
 
@@ -44,20 +44,25 @@ function drawPictograms(now) {
     const pose = c.dataset.pose, s = now / 1000;
     let lm, cx = 0.5;
     const H = { size: 0.36, aspect: 1, cy: 0.54 };
+    const extra = [];
     if (pose === 'pinch') lm = makeHand({ ...H, pose: 'pinch', cx: 0.42, gap: 0.04 + 0.3 * (Math.sin(s * 2.4) + 1) / 2 });
-    else if (pose === 'point') lm = makeHand({ ...H, pose: 'point', cx: 0.44 + 0.05 * Math.sin(s * 1.6) });
-    else if (pose === 'wipe') lm = makeHand({ ...H, pose: 'palm', cx: 0.5 + 0.12 * Math.sin(s * 3.2) });
-    else lm = makeHand({ ...H, pose: 'fist', cx: 0.46 + 0.04 * Math.sin(s * 1.2), cy: 0.5 });
+    else if (pose === 'point') lm = makeHand({ ...H, pose: 'point', cx: 0.46 + 0.07 * Math.sin(s * 1.6) });
+    else if (pose === 'swipe') { // rest, then swipe left
+      const k = (s % 2) / 2, x = k < 0.5 ? 0.62 : 0.62 - 0.3 * Math.min(1, (k - 0.5) * 4);
+      lm = makeHand({ ...H, pose: 'palm', cx: x });
+    } else { // two hands pinching, spreading apart and back
+      const sp = 0.17 + 0.07 * Math.sin(s * 1.8), Z = { size: 0.22, aspect: 1, cy: 0.56, pose: 'pinch' };
+      lm = makeHand({ ...Z, cx: 0.5 - sp }); extra.push(makeHand({ ...Z, cx: 0.5 + sp }));
+    }
     const map = p => ({ x: (1 - p.x) * w, y: p.y * h });
     let pen = null;
-    if (pose === 'pinch') { const a = map(lm[4]), b = map(lm[8]); pen = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+    if (pose === 'pinch' || pose === 'zoom') { const a = map(lm[4]), b = map(lm[8]); pen = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
     if (pose === 'point') pen = map(lm[8]);
-    if (pose === 'wipe') { // the duster circle under the palm
-      const c = map(lm[9]);
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 5]);
-      ctx.beginPath(); ctx.arc(c.x, c.y + 8, w * 0.2, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    for (const other of extra) {
+      const a = map(other[4]), b = map(other[8]);
+      drawHand(ctx, other, map, { pen: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } });
     }
-    drawHand(ctx, lm, map, { pen, penColor: pose === 'point' ? '#ff4d5e' : '#ffd23f', color: pose === 'rest' ? 'rgba(243,241,234,0.6)' : '#f3f1ea' });
+    drawHand(ctx, lm, map, { pen, penColor: '#ffd23f' });
   }
 }
 
@@ -80,10 +85,9 @@ function drawLive(canvasId, showBox) {
     ctx.fillStyle = 'rgba(255,210,63,0.06)';
     ctx.fillRect(b.x0 * w, b.y0 * h, (b.x1 - b.x0) * w, (b.y1 - b.y0) * h);
   }
-  if (last.lm) {
+  if (last.hands?.length) {
     const map = p => ({ x: (1 - p.x) * w, y: p.y * h });
-    const pen = last.raw ? { x: last.raw.x * w, y: last.raw.y * h } : null;
-    drawHand(ctx, last.lm, map, { pen, penColor: last.mode === 'pointing' ? '#ff4d5e' : '#ffd23f' });
+    last.hands.forEach((lm, i) => drawHand(ctx, lm, map, { pen: i === 0 && last.raw ? { x: last.raw.x * w, y: last.raw.y * h } : null }));
   }
 }
 
@@ -105,9 +109,9 @@ function paintSpeed(s) {
 
 // ---- pen feel ----
 const FEEL_TIPS = {
-  responsive: 'Least delay. The pen may tremble a little when your hand is still.',
-  balanced: 'Recommended: the pen rests still, and follows quickly when you move.',
-  steady: 'Steadiest, for small handwriting. A touch more delay.',
+  responsive: 'Least delay. The cursor may tremble a little when your hand is still.',
+  balanced: 'Recommended: the cursor rests still, and follows quickly when you move.',
+  steady: 'Steadiest, for small buttons. A touch more delay.',
 };
 function paintFeel(feel) {
   for (const b of document.querySelectorAll('#feel button')) b.classList.toggle('on', b.dataset.feel === feel);
@@ -152,13 +156,7 @@ $('calibReset').onclick = () => { $('calibErr').textContent = ''; toPill({ calib
 $('hide').onchange = e => toPill({ hideFromCapture: e.target.checked });
 
 function paintKeys(labels = {}) {
-  const rows = [
-    ['Turn Air Pen on or off', labels.toggle], ['Undo the last stroke', labels.undo], ['Clear everything', labels.clear],
-    ['Ink colours', labels['color:0'] ? labels['color:0'].replace(/1$/, '1 … 5') : ''], ['Fine or bold pen', labels.size],
-    ['Glowing ink (red strokes that fade away)', labels.fade],
-  ];
-  if (labels.toggle) $('toggleKey').textContent = labels.toggle;
-  $('keys').innerHTML = rows.filter(r => r[1]).map(([a, k]) => `<tr><td>${a}</td><td><kbd>${k}</kbd></td></tr>`).join('');
+  if (labels.toggle) for (const id of ['toggleKey', 'toggleKey2']) if ($(id)) $(id).textContent = labels.toggle;
 }
 
 if (T) {
@@ -189,5 +187,5 @@ if (T) {
 }
 
 paintFeel('balanced');
-paintKeys({ toggle: 'Alt + P', undo: 'Ctrl + Alt + Z', clear: 'Ctrl + Alt + X', 'color:0': 'Ctrl + Alt + 1', size: 'Ctrl + Alt + T', fade: 'Ctrl + Alt + L' });
+paintKeys({ toggle: 'Alt + P' });
 show(0);

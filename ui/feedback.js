@@ -1,0 +1,205 @@
+// On-screen feedback for gestures, drawn on the transparent, click-through overlay:
+// a ring around the cursor that shows what your hand is doing, a ripple on click,
+// a short hint for each swipe, and the two hands while zooming.
+// Positions arrive in 0..1 of the screen.
+
+const ACCENT = '#FFD23F';
+const lerp = (a, b, t) => a + (b - a) * t;
+
+const LOOK = {
+  ready:    { r: 10, alpha: 0.55, fill: 0, palm: 0 },
+  pointing: { r: 13, alpha: 1, fill: 0, palm: 0 },
+  pressing: { r: 8, alpha: 1, fill: 1, palm: 0 },
+  palm:     { r: 24, alpha: 0.9, fill: 0, palm: 1 },
+  zooming:  { r: 6, alpha: 0, fill: 0, palm: 0 },
+  lost:     { r: 18, alpha: 0, fill: 0, palm: 0 },
+  off:      { r: 18, alpha: 0, fill: 0, palm: 0 },
+};
+
+const TOASTS = {
+  back: { glyph: 'left', text: 'Back' },
+  minimise: { glyph: 'down', text: 'Minimised' },
+  restore: { glyph: 'up', text: 'Restored' },
+};
+
+export class Feedback {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.state = { mode: 'off', x: 0.5, y: 0.5, palm: null, zoom: null };
+    this.ring = { x: 0.5, y: 0.5, r: 18, alpha: 0, fill: 0, palm: 0, armed: 0 };
+    this.ripples = [];   // { x, y, t }
+    this.toasts = [];    // { x, y, t, glyph, text, error }
+    this.zoomPulse = []; // { t, dir }
+    this.resize();
+  }
+
+  get w() { return this.canvas.clientWidth; }
+  get h() { return this.canvas.clientHeight; }
+
+  resize() {
+    const dpr = window.devicePixelRatio || 1;
+    this.canvas.width = Math.round(this.w * dpr);
+    this.canvas.height = Math.round(this.h * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  get busy() {
+    return this.ring.alpha > 0.02 || this.ripples.length || this.toasts.length || this.zoomPulse.length || this.state.zoom;
+  }
+
+  /** One frame from the gesture engine (via the pill). */
+  update(frame, now = performance.now()) {
+    this.state = { mode: frame.mode, x: frame.x, y: frame.y, palm: frame.palm, zoom: frame.zoom };
+    for (const ev of frame.events || []) {
+      if (ev.type === 'down') this.ripples.push({ x: frame.x, y: frame.y, t: now });
+      if (TOASTS[ev.type]) this.toast({ ...TOASTS[ev.type] }, now);
+      if (ev.type === 'zoom') this.zoomPulse.push({ t: now, dir: Math.sign(ev.steps) });
+    }
+  }
+
+  /** A short message near the cursor: an action that happened, or why it couldn't. */
+  toast({ glyph = null, text, error = false }, now = performance.now()) {
+    this.toasts = this.toasts.filter(t => now - t.t < 200); // a new one replaces older ones
+    this.toasts.push({ x: this.ring.x, y: this.ring.y, t: now, glyph, text, error });
+  }
+
+  frame(now = performance.now()) {
+    const dt = Math.min(0.05, ((now - (this.last ?? now)) / 1000) || 1 / 60);
+    this.last = now;
+    const { ctx, w, h } = this;
+    ctx.clearRect(0, 0, w, h);
+    this.updateRing(dt);
+    this.drawZoom(ctx, now);
+    this.drawRipples(ctx, now);
+    this.drawRing(ctx, now);
+    this.drawToasts(ctx, now);
+  }
+
+  updateRing(dt) {
+    const s = this.state, g = this.ring;
+    const k = 1 - Math.exp(-dt / 0.035);  // follows like the real cursor's glide
+    const kl = 1 - Math.exp(-dt / 0.09);
+    if (s.mode !== 'lost' && s.mode !== 'off') { g.x = lerp(g.x, s.x, g.alpha < 0.05 ? 1 : k); g.y = lerp(g.y, s.y, g.alpha < 0.05 ? 1 : k); }
+    const t = LOOK[s.mode] || LOOK.ready;
+    for (const key of ['r', 'alpha', 'fill', 'palm']) g[key] = lerp(g[key], t[key], kl);
+    g.armed = lerp(g.armed, s.palm?.armed ? 1 : 0, 1 - Math.exp(-dt / 0.06));
+  }
+
+  drawRing(ctx, now) {
+    const g = this.ring;
+    if (g.alpha < 0.02) return;
+    const x = g.x * this.w, y = g.y * this.h;
+    ctx.save();
+    ctx.globalAlpha = g.alpha;
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = 5;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = g.palm > 0.5 ? (g.armed > 0.5 ? ACCENT : 'rgba(255,255,255,0.9)') : '#fff';
+    ctx.beginPath(); ctx.arc(x, y, Math.max(2, g.r), 0, Math.PI * 2); ctx.stroke();
+    if (g.fill > 0.02) {
+      ctx.globalAlpha = g.alpha * g.fill * 0.9;
+      ctx.fillStyle = ACCENT;
+      ctx.beginPath(); ctx.arc(x, y, Math.max(2, g.r - 1), 0, Math.PI * 2); ctx.fill();
+    }
+    // Open palm: three chevrons show the swipes. They light up once the palm is still (armed).
+    if (g.palm > 0.05) {
+      ctx.globalAlpha = g.alpha * g.palm * (0.35 + 0.65 * g.armed);
+      ctx.strokeStyle = g.armed > 0.5 ? ACCENT : '#fff';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      const d = g.r + 14 + 3 * Math.sin(now / 260) * g.armed;
+      chevron(ctx, x - d, y, 'left', 7);
+      chevron(ctx, x, y + d, 'down', 7);
+      chevron(ctx, x, y - d, 'up', 7);
+    }
+    ctx.restore();
+  }
+
+  drawRipples(ctx, now) {
+    this.ripples = this.ripples.filter(r => now - r.t < 380);
+    for (const r of this.ripples) {
+      const t = (now - r.t) / 380;
+      ctx.save();
+      ctx.globalAlpha = 0.8 * (1 - t);
+      ctx.strokeStyle = ACCENT;
+      ctx.lineWidth = 2.5 * (1 - t) + 0.5;
+      ctx.beginPath(); ctx.arc(r.x * this.w, r.y * this.h, 8 + 26 * easeOut(t), 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  drawZoom(ctx, now) {
+    const z = this.state.zoom;
+    this.zoomPulse = this.zoomPulse.filter(p => now - p.t < 300);
+    if (!z || this.state.mode !== 'zooming') return;
+    const ax = z.a.x * this.w, ay = z.a.y * this.h, bx = z.b.x * this.w, by = z.b.y * this.h;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = ACCENT;
+    for (const [px, py] of [[ax, ay], [bx, by]]) { ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fill(); }
+    // Zoom badge between the hands; it pops on each notch.
+    const pulse = this.zoomPulse.length ? 1 - (now - this.zoomPulse[this.zoomPulse.length - 1].t) / 300 : 0;
+    const mx = (ax + bx) / 2, my = (ay + by) / 2, r = 16 + 5 * pulse;
+    ctx.fillStyle = 'rgba(16,17,20,0.88)';
+    ctx.beginPath(); ctx.arc(mx, my, r, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = ACCENT; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(mx - 6, my); ctx.lineTo(mx + 6, my);
+    if (z.level >= 0) { ctx.moveTo(mx, my - 6); ctx.lineTo(mx, my + 6); }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawToasts(ctx, now) {
+    const LIFE = 900;
+    this.toasts = this.toasts.filter(t => now - t.t < LIFE);
+    for (const t of this.toasts) {
+      const age = (now - t.t) / LIFE;
+      const a = age < 0.15 ? age / 0.15 : age > 0.7 ? (1 - age) / 0.3 : 1;
+      const x = t.x * this.w, y = t.y * this.h - 54 - 10 * easeOut(Math.min(1, age * 2));
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.font = '600 14px system-ui, -apple-system, "Segoe UI", sans-serif';
+      const tw = ctx.measureText(t.text).width, pad = 12, gw = t.glyph ? 22 : 0;
+      const bw = tw + pad * 2 + gw, bh = 34;
+      ctx.fillStyle = 'rgba(16,17,20,0.9)';
+      ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 10;
+      roundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, bh / 2); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = t.error ? 'rgba(255,77,94,0.7)' : 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1;
+      roundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, bh / 2); ctx.stroke();
+      if (t.glyph) {
+        ctx.strokeStyle = ACCENT; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        chevron(ctx, x - bw / 2 + pad + 7, y, t.glyph, 6);
+      }
+      ctx.fillStyle = t.error ? '#ff8a95' : '#f3f1ea';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(t.text, x - bw / 2 + pad + gw, y + 0.5);
+      ctx.restore();
+    }
+  }
+}
+
+function easeOut(t) { return 1 - (1 - t) ** 3; }
+
+function chevron(ctx, x, y, dir, s) {
+  const pts = {
+    left: [[x + s * 0.5, y - s], [x - s * 0.5, y], [x + s * 0.5, y + s]],
+    down: [[x - s, y - s * 0.5], [x, y + s * 0.5], [x + s, y - s * 0.5]],
+    up: [[x - s, y + s * 0.5], [x, y - s * 0.5], [x + s, y + s * 0.5]],
+  }[dir];
+  ctx.beginPath(); ctx.moveTo(...pts[0]); ctx.lineTo(...pts[1]); ctx.lineTo(...pts[2]); ctx.stroke();
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}

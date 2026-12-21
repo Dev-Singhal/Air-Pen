@@ -10,7 +10,7 @@ async function loadLandmarker() {
   const options = (delegate) => ({
     baseOptions: { modelAssetPath: `${VENDOR}/hand_landmarker.task`, delegate },
     runningMode: 'VIDEO',
-    numHands: 1,
+    numHands: 2,
     minHandDetectionConfidence: 0.6,
     minHandPresenceConfidence: 0.6,
     minTrackingConfidence: 0.5,
@@ -38,7 +38,7 @@ export class Tracker {
     this.camFps = 0;     // frame rate the camera says it delivers
   }
 
-  /** Starts the camera and calls onFrame(landmarks | null, timeMs, aspect) for every video frame. */
+  /** Starts the camera and calls onFrame(hands, timeMs, aspect) for every video frame; hands is an array of 0-2 landmark sets. */
   async start(onFrame) {
     if (this.running) return;
     landmarkerPromise ||= loadLandmarker().catch(e => { landmarkerPromise = null; throw e; });
@@ -63,11 +63,11 @@ export class Tracker {
       if (v.readyState >= 2 && v.currentTime !== lastT) {
         lastT = v.currentTime;
         const t = performance.now();
-        let lm = null;
-        try { lm = landmarker.detectForVideo(v, t).landmarks?.[0] || null; } catch (e) { console.warn(e); }
+        let hands = [];
+        try { hands = landmarker.detectForVideo(v, t).landmarks || []; } catch (e) { console.warn(e); }
         const took = performance.now() - t;
         this.detectMs = this.detectMs ? this.detectMs * 0.9 + took * 0.1 : took;
-        onFrame(lm, t, (v.videoWidth || 16) / (v.videoHeight || 9));
+        onFrame(hands, t, (v.videoWidth || 16) / (v.videoHeight || 9));
         frames++;
         if (t - fpsStart > 1000) { this.fps = Math.round(frames * 1000 / (t - fpsStart)); frames = 0; fpsStart = t; }
       }

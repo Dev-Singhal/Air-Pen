@@ -1,14 +1,18 @@
 // Hide the console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! Air Pen: draw on your screen with hand gestures, for teaching on video calls.
+//! Air Pen: control your computer with hand gestures.
+//! Point to move the cursor, pinch to click, open-palm swipes for back / minimise / restore,
+//! two-hand pinch to zoom.
 //!
 //! Three windows:
-//! - `pill`: the small control pill. Runs the camera and hand tracking, owns the pen state.
-//!   Hidden from screen capture, so students never see it.
-//! - `overlay`: transparent, click-through, always on top, covering the screen. Draws the ink.
-//!   Deliberately NOT hidden from capture: screen shares and recordings must show the ink.
-//! - `setup`: first-run guide and calibration. Hidden from capture.
+//! - `pill`: the small control pill. Runs the camera and hand tracking, owns the state.
+//! - `overlay`: transparent, click-through, always on top, covering the screen. Draws the
+//!   gesture feedback (cursor ring, click ripple, swipe and zoom hints).
+//! - `setup`: first-run guide and calibration.
+//! The pill and setup window can be hidden from screen capture.
+
+mod input;
 
 use std::str::FromStr;
 use std::sync::Mutex;
@@ -24,15 +28,6 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 /// Hotkeys and the command each sends to the pill. CommandOrControl = Cmd on Mac, Ctrl elsewhere.
 const HOTKEYS: &[(&str, &str)] = &[
     ("Alt+P", "toggle"), // Option + P on Mac
-    ("CommandOrControl+Alt+Z", "undo"),
-    ("CommandOrControl+Alt+X", "clear"),
-    ("CommandOrControl+Alt+T", "size"),
-    ("CommandOrControl+Alt+L", "fade"),
-    ("CommandOrControl+Alt+1", "color:0"),
-    ("CommandOrControl+Alt+2", "color:1"),
-    ("CommandOrControl+Alt+3", "color:2"),
-    ("CommandOrControl+Alt+4", "color:3"),
-    ("CommandOrControl+Alt+5", "color:4"),
 ];
 
 struct AppState {
@@ -56,6 +51,7 @@ fn fit_overlay(app: &AppHandle) {
     if let Some(m) = monitor {
         let p = m.position();
         let s = m.size();
+        input::set_screen(p.x, p.y, s.width, s.height);
         let _ = overlay.set_position(PhysicalPosition::new(p.x, p.y));
         let _ = overlay.set_size(PhysicalSize::new(s.width, s.height.saturating_sub(1)));
     }
@@ -81,6 +77,7 @@ fn set_pen(app: AppHandle, enabled: bool) -> Result<(), String> {
             let _ = overlay.set_ignore_cursor_events(true);
             let _ = overlay.set_always_on_top(true);
         } else {
+            input::release();
             overlay.hide().map_err(|e| e.to_string())?;
         }
     }
@@ -137,6 +134,42 @@ fn hotkey_labels() -> Vec<(String, String)> {
         .collect()
 }
 
+/// Gesture actions, sent by the pill. Positions are 0..1 of the primary display.
+#[tauri::command]
+fn nav_move(x: f64, y: f64) {
+    input::move_to(x, y);
+}
+
+#[tauri::command]
+fn nav_release() {
+    input::release();
+}
+
+#[tauri::command]
+fn nav_button(down: bool) -> Result<(), String> {
+    input::button(down)
+}
+
+#[tauri::command]
+fn nav_zoom(steps: i32) -> Result<(), String> {
+    input::zoom(steps)
+}
+
+#[tauri::command]
+fn nav_back() -> Result<(), String> {
+    input::back()
+}
+
+#[tauri::command]
+fn nav_minimise() -> Result<(), String> {
+    input::minimise()
+}
+
+#[tauri::command]
+fn nav_restore() -> Result<(), String> {
+    input::restore()
+}
+
 /// Lines from the web side, printed with the app's own output (for diagnosing problems).
 #[tauri::command]
 fn ui_log(window: tauri::Window, msg: String) {
@@ -167,7 +200,7 @@ fn register_hotkeys(app: &AppHandle) {
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let pen = CheckMenuItem::with_id(app, "pen", "Air pen on", true, false, None::<&str>)?;
-    let hint = MenuItem::with_id(app, "hint", "Pinch to draw · point for the laser · open palm to wipe", false, None::<&str>)?;
+    let hint = MenuItem::with_id(app, "hint", "Point to move · pinch to click · palm swipes · two hands to zoom", false, None::<&str>)?;
     let version = MenuItem::with_id(app, "version", format!("Version {}", app.package_info().version), false, None::<&str>)?;
     let setup = MenuItem::with_id(app, "setup", "Setup and calibration…", true, None::<&str>)?;
     let pill = MenuItem::with_id(app, "pill", "Show the pill", true, None::<&str>)?;
@@ -204,7 +237,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 fn build_windows(app: &AppHandle) -> tauri::Result<()> {
     // Overlay first, so the pill sits above it.
     let overlay = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("overlay.html".into()))
-        .title("Air Pen ink")
+        .title("Air Pen feedback")
         .transparent(true)
         .decorations(false)
         .shadow(false)
@@ -300,15 +333,23 @@ fn main() {
             set_hidden_from_capture,
             hotkey_labels,
             ui_log,
+            nav_move,
+            nav_release,
+            nav_button,
+            nav_zoom,
+            nav_back,
+            nav_minimise,
+            nav_restore,
             quit
         ])
         .setup(|app| {
             app.manage(AppState { hotkeys: Mutex::new(Vec::new()), pen_item: Mutex::new(None) });
             let handle = app.handle().clone();
             build_windows(&handle)?;
+            fit_overlay(&handle); // also tells the input layer the screen size
             build_tray(&handle)?;
             register_hotkeys(&handle);
-            // AIRPEN_SIM=1 draws with a simulated hand a few seconds after launch (no camera needed).
+            // AIRPEN_SIM=1 runs a simulated hand a few seconds after launch (no camera needed).
             if std::env::var_os("AIRPEN_SIM").is_some() {
                 let h = handle.clone();
                 std::thread::spawn(move || {

@@ -1,48 +1,51 @@
 # Air Pen
 
-Draw on your screen with your hand, for teaching on video calls. Pinch in the air to write over slides, PDFs or a whiteboard. Students see the ink in any screen share or recording.
+Control your computer with your hands, through your webcam. Point to move the cursor, pinch to click, swipe an open palm to go back or minimise, pinch with both hands to zoom.
 
-- **Pinch** to draw · **point** for a laser pointer · **open palm** is a duster that wipes away ink it passes over
-- Works with Zoom, Google Meet, Teams, OBS, Loom: anything that shares or records your **entire screen**
-- Windows and Mac. Hand tracking runs on your computer (Google MediaPipe); no video is saved or sent anywhere
-- The Air Pen controls are hidden from screen shares by default; only your ink shows
+- Windows (Mac later). Hand tracking runs on your computer (Google MediaPipe); no video is saved or sent anywhere
+- Your mouse and trackpad keep working the whole time
+- **Alt + P** turns it on and off
 
-## Shortcuts
+## Gestures
 
-| | Windows | Mac |
-|---|---|---|
-| Turn Air Pen on or off | Alt + P | ⌥ + P |
-| Undo (also brings back wiped ink) | Ctrl + Alt + Z | ⌘ + ⌥ + Z |
-| Clear everything | Ctrl + Alt + X | ⌘ + ⌥ + X |
-| Ink colour (white, yellow, red, blue, green) | Ctrl + Alt + 1 … 5 | ⌘ + ⌥ + 1 … 5 |
-| Fine or bold pen | Ctrl + Alt + T | ⌘ + ⌥ + T |
-| Glowing ink (red strokes that fade away like a trail) | Ctrl + Alt + L | ⌘ + ⌥ + L |
+| Gesture | Does |
+|---|---|
+| **Point** (index finger out) | Moves the cursor. Relax your hand and the cursor stays where it is |
+| **Pinch** (thumb to index) | Click. Pinch and hold, then move, to drag |
+| **Open palm, rest, swipe left** | Back (Alt + Left: browsers, File Explorer, most apps with history) |
+| **Open palm, rest, swipe down** | Minimise the window in front |
+| **Open palm, rest, swipe up** | Bring back the window you minimised last |
+| **Pinch with both hands**, spread or close | Zoom in or out (Ctrl + mouse wheel) |
+
+Swipes wait for the palm to rest still for a moment first; the arrows around the cursor light up yellow when it's ready. That way raising or lowering your hand never swipes by accident.
 
 ## How it works
 
 ```
-webcam ─▶ MediaPipe hand tracker (21 points per hand, on this computer)
-       ─▶ gesture engine: pinch / point / palm, smoothing, drawing-area mapping   ui/gestures.js
-       ─▶ overlay: transparent, click-through, always on top, draws the ink       ui/ink.js
+webcam ─▶ MediaPipe hand tracker (21 points per hand, up to 2 hands, on this computer)
+       ─▶ gesture engine: point / pinch / palm / two-hand zoom, smoothing   ui/gestures.js
+       ─▶ actions on Windows: cursor, clicks, keys, windows                 src-tauri/src/input.rs
+       ─▶ feedback on screen: cursor ring, click ripple, swipe and zoom     ui/feedback.js
 ```
 
 Three windows:
 
-| Window | What it does | In screen shares |
-|---|---|---|
-| `pill` | Small control pill. Runs the camera and tracking, owns the settings. | Hidden (optional) |
-| `overlay` | Covers the screen, click-through. Draws ink, laser and pen cursor. | **Visible** (that's the point) |
-| `setup` | First-run guide: gestures, camera check, calibration, classroom tips. | Hidden (optional) |
+| Window | What it does |
+|---|---|
+| `pill` | Small control pill. Runs the camera and tracking, owns the settings, sends actions. |
+| `overlay` | Covers the screen, click-through. Draws the gesture feedback. |
+| `setup` | First-run guide: gestures, camera check, calibration, tips. |
 
 Design choices worth knowing:
 
-- **Pen point = the middle of your four knuckles**, not a fingertip. Fingertips jump a few centimetres when you pinch, which put a hook at the start of every stroke. Knuckles move with your hand but stay still when your fingers change shape, and averaging four of them halves the tracker's jitter.
-- **Pinch hysteresis**: a pinch starts below a thumb-index gap of 0.30 hand sizes and ends above 0.45, each held 2 frames, so ink never flickers on and off.
-- **A fist is never a pinch**: a curled index finger with the thumb resting on it also brings the tips together. Pinches need the index finger reaching out.
-- **Release trim**: opening your fingers drags the pen slightly. Points recorded after the fingers started opening are dropped, so strokes end where you meant.
-- **Steady pen**: a One Euro filter (strong smoothing when your hand is still, light when it moves) plus a small dead zone: the pen doesn't move until your hand moves about 8 px' worth, then follows it like a pen on a short string. A still hand gives a still pen, so handwriting doesn't get blobs and kinks. *Pen feel* in setup picks the amount: Responsive, Balanced (default) or Steady.
-- **Duster**: an open palm erases inside a circle the width of your palm, sweeping between frames so fast wipes leave no gaps. Wiped strokes split into pieces with blunt ends. Each wipe is one undo step.
-- **Drawing area**: a comfortable box in front of you (set in calibration) maps to the whole screen, so small movements cover it without stretching.
+- **Cursor point = the middle of your four knuckles**, not a fingertip. Fingertips jump a few centimetres when you pinch, which would drag the cursor off what you aimed at. Knuckles move with your hand but stay still when your fingers change shape, and averaging four of them halves the tracker's jitter.
+- **Steady cursor**: a One Euro filter (strong smoothing when your hand is still, light when it moves) plus a small dead zone, so a still hand gives a still cursor. *Cursor feel* in setup: Responsive, Balanced (default) or Steady.
+- **Smooth movement between camera frames**: the camera gives about 22–30 positions a second; a small thread glides the real cursor toward the latest one about 120 times a second.
+- **Clicks land where you aimed**: the cursor freezes at the pinch point for a moment unless your hand clearly moves. A quick pinch is a click; holding the pinch for over 0.1 s presses the button, so moving then drags.
+- **Pinch hysteresis**: a pinch starts below a thumb-index gap of 0.30 hand sizes and ends above 0.45, so it never flickers. A fist is never a pinch.
+- **Zoom**: one Ctrl + wheel notch per 12 % change in the distance between your hands. A hand still pinching when the zoom ends has to let go before it can click.
+- **Control area**: a comfortable box in front of you (set in calibration) maps to the whole screen.
+- Windows doesn't let normal apps send input to apps running as administrator; gestures can't control those.
 
 ## Build
 
@@ -56,31 +59,21 @@ cargo install tauri-cli --version "^2.13" --locked
 cargo tauri build              # installer in src-tauri/target/release/bundle/
 ```
 
-Pushing to GitHub builds the Windows installer and Mac app automatically (`.github/workflows/build.yml`). Tag a version (`git tag v0.1.0 && git push --tags`) to publish a release with fixed download links:
-`releases/latest/download/AirPen-Setup.exe` and `releases/latest/download/AirPen-Mac.dmg`.
+Pushing to GitHub builds the Windows installer automatically (`.github/workflows/build.yml`). Tag a version (`git tag v0.2.0 && git push --tags`) to publish a release with a fixed download link: `releases/latest/download/AirPen-Setup.exe`.
 
 ## Test without a camera
 
-- `npm test` runs the gesture engine tests (pinch, point, duster, pen feel, smoothing, fist rejection, stroke trimming) with simulated hands.
-- `ui/demo.html` (serve the `ui` folder, e.g. `npx serve ui`) draws with a simulated hand driven by your mouse: hold click to pinch, hold P to point, hold H for an open palm.
-- `AIRPEN_SIM=1` when launching the app draws a short scripted sketch a few seconds after start, through the real overlay.
-
-## First real test (checklist)
-
-1. **Camera sharing**: open the Windows Camera app, then join a test Google Meet with your camera on. If both show video, your camera can be shared; otherwise turn your camera off in calls while drawing.
-2. Install, open Air Pen, go through setup. In *Check your camera*, the skeleton should follow your hand at 25–30 frames a second.
-3. Calibrate: pinch top-left, then bottom-right of a comfortable box in front of your chest.
-4. Open a slide, press Alt + P, write a few words, circle something, point with the laser, wipe part of it with an open palm, undo.
-5. Start a Meet with yourself on a second device (or record with OBS) and **share your entire screen**: the ink should appear; the pill should not.
-6. Things to tune if they feel off: pinch thresholds and smoothing in `ui/gestures.js` (`DEFAULTS`), stroke look in `ui/ink.js`.
+- `npm test` runs the gesture engine tests (point, click, drag, click freeze, swipes and accidental-swipe guards, two-hand zoom, dead zone) with simulated hands.
+- `ui/demo.html` (serve the `ui` folder, e.g. `npx serve ui`) shows the feedback with a simulated hand driven by your mouse.
+- `AIRPEN_SIM=1` when launching the app runs a short scripted sequence a few seconds after start.
 
 ## Not done yet
 
-- Shapes that straighten themselves (circles, lines, arrows), ruler, saving a session as an image or PDF
-- Choosing which display to draw on (uses the main display)
-- Code signing (Windows SmartScreen and macOS Gatekeeper will warn on first open)
-- Mac: tested only through the build so far; camera permission comes from `Info.plist`
+- Mac (needs its own input code and the Accessibility permission)
+- Scrolling, right-click, swipe right for forward
+- Choosing which display to control (uses the main display)
+- Code signing (Windows SmartScreen warns on first open)
 
-## Licences
+## Licence
 
-Air Pen is MIT licensed. It includes [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) (Apache 2.0, fetched at build time) and [perfect-freehand](https://github.com/steveruizok/perfect-freehand) (MIT, `ui/vendor`).
+Air Pen is MIT licensed. It includes [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) (Apache 2.0, fetched at build time).

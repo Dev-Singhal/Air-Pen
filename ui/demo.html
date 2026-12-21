@@ -4,72 +4,78 @@
 <meta charset="utf-8">
 <title>Air Pen demo (no camera)</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; font: 14px system-ui, sans-serif; }
-  /* A stand-in lesson slide, so ink can be judged on a real background. */
-  .slide { position: fixed; inset: 0; background: #1d2a24; color: #e8efe9; padding: 56px 72px; }
-  .slide.light { background: #fbfbf8; color: #1c1d21; }
-  .slide h2 { font-size: 34px; margin: 0 0 10px; font-weight: 650; }
-  .slide p { font-size: 20px; opacity: 0.8; max-width: 34em; }
-  canvas#ink { position: fixed; inset: 0; width: 100vw; height: 100vh; }
-  .help { position: fixed; right: 16px; bottom: 16px; background: rgba(0,0,0,0.7); color: #fff; padding: 10px 14px;
-    border-radius: 12px; font-size: 12.5px; line-height: 1.6; }
-  .help b { color: #ffd23f; }
+  html, body { margin: 0; height: 100%; overflow: hidden; font: 14px system-ui, sans-serif; background: #2b3a4a; }
+  /* A stand-in desktop, so the feedback can be judged on a real-looking background. */
+  .win { position: fixed; left: 80px; top: 60px; width: 760px; height: 470px; background: #f6f6f4; border-radius: 10px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.35); overflow: hidden; color: #1c1d21; }
+  .bar { height: 40px; background: #e9e9e6; display: flex; align-items: center; padding: 0 14px; gap: 8px; }
+  .bar i { width: 12px; height: 12px; border-radius: 50%; background: #d0d0cc; }
+  .bar .url { margin-left: 16px; flex: 1; height: 24px; border-radius: 6px; background: #fff; }
+  .page { padding: 28px 36px; }
+  .page h2 { margin: 0 0 8px; font-size: 26px; }
+  .page p { color: #555; max-width: 40em; line-height: 1.6; }
+  .btn { display: inline-block; margin-top: 12px; padding: 10px 18px; border-radius: 8px; background: #1c1d21; color: #fff; }
+  canvas#fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+  .log { position: fixed; right: 16px; bottom: 16px; background: rgba(0,0,0,0.7); color: #fff; padding: 10px 14px;
+    border-radius: 12px; font-size: 12.5px; line-height: 1.6; max-width: 320px; }
+  .log b { color: #ffd23f; }
 </style>
 </head>
 <body>
-<div class="slide" id="slide">
-  <h2>Newton's second law</h2>
-  <p>A <span id="m">2 kg</span> block is pushed with a force of <span id="f">10 N</span> on a frictionless surface. Find its acceleration.</p>
+<div class="win"><div class="bar"><i></i><i></i><i></i><div class="url"></div></div>
+  <div class="page"><h2>Newton's second law</h2><p>A 2 kg block is pushed with a force of 10 N on a frictionless surface. Find its acceleration.</p><span class="btn" id="btn">Show answer</span></div>
 </div>
-<canvas id="ink"></canvas>
-<div class="help" id="help">
-  Simulated hand: <b>move the mouse</b> · <b>hold click</b> pinch (draw) · <b>hold P</b> point (laser) ·
-  <b>hold H</b> open palm (duster) · <b>Z</b> undo · <b>C</b> clear · <b>1–5</b> colour · <b>T</b> size · <b>L</b> glowing ink · <b>B</b> light slide
+<canvas id="fx"></canvas>
+<div class="log" id="log">
+  Simulated hand: <b>move the mouse</b> to point · <b>hold click</b> pinch · <b>hold H</b> open palm (rest, then swipe with the mouse) ·
+  <b>hold Z</b> two-hand pinch (move the mouse left/right to zoom) · <b>R</b> relaxed hand
 </div>
 <script type="module">
 import { createEngine } from './gestures.js';
-import { InkRenderer } from './ink.js';
+import { Feedback } from './feedback.js';
 import { makeHand, jitter } from './sim-hand.js';
 
-const ink = new InkRenderer(document.getElementById('ink'));
+const fb = new Feedback(document.getElementById('fx'));
 const engine = createEngine();
 const box = engine.config.box;
-let mouse = { x: innerWidth / 2, y: innerHeight / 2 }, down = false, keys = new Set(), seed = 1;
+let mouse = { x: innerWidth / 2, y: innerHeight / 2 }, down = false, keys = new Set(), seed = 1, zoomBase = null;
 
-// Screen point -> camera coords inside the drawing box (inverse of the engine's mapping).
-function handAt(sx, sy, pose) {
+// Screen point -> camera coords inside the control box (inverse of the engine's mapping).
+function handAt(sx, sy, pose, extra = {}) {
   const mx = box.x0 + (sx / innerWidth) * (box.x1 - box.x0);
   const my = box.y0 + (sy / innerHeight) * (box.y1 - box.y0);
-  return jitter(makeHand({ pose, cx: 1 - mx, cy: my }), 0.0025, seed++);
+  return jitter(makeHand({ pose, cx: 1 - mx, cy: my, ...extra }), 0.0015, seed++);
 }
-function currentPose() { return down ? 'pinch' : keys.has('p') ? 'point' : keys.has('h') ? 'palm' : 'fist'; }
 
 let t = 0;
-function feed(sx, sy, pose, dt = 33) {
+const log = [];
+function feed(hands, dt = 45) {
   t += dt;
-  const f = engine.update(handAt(sx, sy, pose), t, 16 / 9);
-  ink.setPen(f, performance.now());
+  const f = engine.update(hands, t, 16 / 9);
+  fb.update(f, performance.now());
+  for (const ev of f.events) if (ev.type !== 'pinchStart') { log.push(ev.type + (ev.steps ? ` ${ev.steps > 0 ? '+' : ''}${ev.steps}` : '')); }
   return f;
 }
-setInterval(() => { if (!window.scripted) feed(mouse.x, mouse.y, currentPose()); }, 33);
+function current() {
+  if (keys.has('z')) {
+    zoomBase ??= mouse.x;
+    const spread = 140 + (mouse.x - zoomBase) * 0.8;
+    return [handAt(innerWidth / 2 - spread, mouse.y, 'pinch'), handAt(innerWidth / 2 + spread, mouse.y, 'pinch')];
+  }
+  zoomBase = null;
+  return [handAt(mouse.x, mouse.y, down ? 'pinch' : keys.has('h') ? 'palm' : keys.has('r') ? 'fist' : 'point')];
+}
+setInterval(() => { if (!window.scripted) feed(current()); }, 45);
 
 addEventListener('mousemove', e => { mouse = { x: e.clientX, y: e.clientY }; });
 addEventListener('mousedown', () => { down = true; });
 addEventListener('mouseup', () => { down = false; });
-addEventListener('keydown', e => {
-  const k = e.key.toLowerCase(); keys.add(k);
-  if (k === 'z') ink.undo();
-  if (k === 'c') ink.clear(true);
-  if ('12345'.includes(k)) ink.setStyle({ color: Number(k) - 1 });
-  if (k === 't') ink.setStyle({ size: (ink.size + 1) % 2 });
-  if (k === 'l') ink.setStyle({ fadeInk: !ink.fadeInk });
-  if (k === 'b') document.getElementById('slide').classList.toggle('light');
-});
+addEventListener('keydown', e => keys.add(e.key.toLowerCase()));
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-addEventListener('resize', () => ink.resize());
+addEventListener('resize', () => fb.resize());
 
-(function loop(now) { ink.frame(now); requestAnimationFrame(loop); })(performance.now());
-window.demo = { ink, engine, feed };
+(function loop(now) { fb.frame(now); requestAnimationFrame(loop); })(performance.now());
+window.demo = { fb, engine, feed, handAt, log };
 </script>
 </body>
 </html>

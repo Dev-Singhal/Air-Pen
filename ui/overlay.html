@@ -2,44 +2,36 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Air Pen ink</title>
+<title>Air Pen feedback</title>
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
   canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
 </style>
 </head>
 <body>
-<canvas id="ink"></canvas>
+<canvas id="fx"></canvas>
 <script type="module">
-import { InkRenderer } from './ink.js';
+import { Feedback } from './feedback.js';
 
-const ink = new InkRenderer(document.getElementById('ink'));
-window.addEventListener('resize', () => ink.resize());
+const fb = new Feedback(document.getElementById('fx'));
+window.addEventListener('resize', () => fb.resize());
 
 const T = window.__TAURI__;
 if (T) {
-  // Pen frames, style and commands all come from the pill, which owns the state.
-  T.event.listen('airpen:pen', e => ink.setPen(e.payload));
-  T.event.listen('airpen:style', e => ink.setStyle(e.payload));
-  T.event.listen('airpen:ink', e => {
-    const c = e.payload;
-    if (c === 'undo') ink.undo();
-    if (c === 'clear') ink.clear(true);
-    if (c === 'clear-now') ink.clear(false);
-  });
-  T.event.emitTo('pill', 'airpen:overlay-ready', null);
+  // Frames and messages come from the pill, which runs tracking and owns the state.
+  T.event.listen('airpen:frame', e => fb.update(e.payload));
+  T.event.listen('airpen:toast', e => fb.toast(e.payload));
 }
 
-// Draw only while something is on screen or moving, to keep the CPU free.
-let idleFrames = 0;
+// Draw only while something is on screen or moving, to keep the processor free.
+let idle = 0;
 function loop(now) {
-  const busy = ink.busy;
-  if (busy) { idleFrames = 0; ink.frame(now); }
-  else if (idleFrames++ < 2) ink.frame(now);
+  if (fb.busy) { idle = 0; fb.frame(now); }
+  else if (idle++ < 2) fb.frame(now);
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-window.airpenInk = ink; // for the demo page and debugging
+window.airpenFeedback = fb;
 </script>
 </body>
 </html>

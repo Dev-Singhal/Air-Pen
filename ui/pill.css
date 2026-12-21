@@ -36,10 +36,11 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 
 .pill:not([data-mode="off"]):not([data-mode="starting"]):not([data-mode="error"]) .cam video { opacity: 1; }
 .pill:not([data-mode="off"]):not([data-mode="starting"]):not([data-mode="error"]) .cam .pen-icon { opacity: 0; }
-.pill[data-mode="ready"] .ring { border-color: var(--ink-color, var(--ink)); }
-.pill[data-mode="drawing"] .ring { border-color: var(--ink-color, var(--ink)); transform: scale(0.92); }
-.pill[data-mode="pointing"] .ring { border-color: var(--laser); }
-.pill[data-mode="erasing"] .ring { border-color: rgba(255,255,255,0.7); border-style: dashed; }
+.pill[data-mode="ready"] .ring { border-color: rgba(255,255,255,0.45); }
+.pill[data-mode="pointing"] .ring { border-color: #fff; }
+.pill[data-mode="pressing"] .ring { border-color: var(--chalk); transform: scale(0.9); }
+.pill[data-mode="palm"] .ring { border-color: var(--chalk); border-style: dashed; }
+.pill[data-mode="zooming"] .ring { border-color: var(--chalk); transform: scale(1.12); }
 .pill[data-mode="lost"] .ring { border-color: rgba(255,255,255,0.12); border-style: dashed; animation: spin 6s linear infinite; }
 .pill[data-mode="starting"] .ring { border-color: var(--chalk) transparent transparent transparent; animation: spin 0.9s linear infinite; }
 .pill[data-mode="error"] { border-color: rgba(255, 77, 94, 0.5); }
@@ -56,11 +57,7 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .title.swap, .hint.swap { animation: swap 0.28s var(--ease); }
 @keyframes swap { from { opacity: 0; transform: translateY(3px); } }
 
-.swatch, .size, .more { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center;
+.more { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center;
   transition: background 0.15s; }
-.swatch:hover, .size:hover, .more:hover { background: rgba(255,255,255,0.08); }
-.swatch span { width: 16px; height: 16px; border-radius: 50%; background: var(--ink-color, #fff);
-  box-shadow: 0 0 0 2px rgba(0,0,0,0.4), 0 0 0 3.5px rgba(255,255,255,0.18); transition: background 0.2s, transform 0.3s var(--spring); }
-.swatch.bump span { transform: scale(1.25); }
-.size span { width: 16px; height: var(--size-h, 3px); border-radius: 4px; background: var(--text); transition: height 0.25s var(--spring); }
+.more:hover { background: rgba(255,255,255,0.08); }
 .more svg { width: 16px; height: 16px; fill: var(--muted); }

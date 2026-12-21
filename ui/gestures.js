@@ -1,18 +1,23 @@
-// Air Pen gesture engine. Pure logic, no DOM: hand landmarks in, pen state out.
+// Air Pen gesture engine. Pure logic, no DOM: hand landmarks in, cursor and actions out.
 //
-// Input: MediaPipe's 21 hand landmarks (x, y in 0..1 of the camera frame).
-// Output, per frame: the pen mode, the pen position (0..1 of the screen) and
-// events (stroke start/point/end), plus the eraser (duster) while the palm is open.
+// Input: up to two hands of MediaPipe landmarks (21 points, x and y in 0..1 of the camera frame).
+// Output, per frame: the mode, the cursor position (0..1 of the screen), whether the cursor
+// should move, and actions for the computer:
+//   down / up      left mouse button (a quick pinch = down + up = click; hold = drag)
+//   back           open palm swiped left
+//   minimise       open palm swiped down
+//   restore        open palm swiped up
+//   zoom (steps)   both hands pinching, moved apart (+) or together (-)
 //
 // Modes:
-//   off      engine not running
-//   lost     no hand in view
-//   erasing  open palm: a duster the size of your palm wipes ink it passes over
-//   ready    hand in view, not drawing, not pointing
-//   pointing index finger out: laser pointer
-//   drawing  thumb and index pinched: ink
+//   lost      no hand in view
+//   ready     hand in view, relaxed: the cursor stays where it is
+//   pointing  index finger out: the cursor follows the hand
+//   pressing  thumb and index pinched: mouse button down (moving drags)
+//   palm      open palm: swipes; the cursor stays put
+//   zooming   both hands pinching
 
-/** Pen feel presets. Each pairs a One Euro filter (strong smoothing when the hand is still,
+/** Cursor feel presets. Each pairs a One Euro filter (strong smoothing when the hand is still,
  *  light when it moves) with a dead zone: the pen stays put until the hand moves farther
  *  than `deadZone` (in screen widths; 0.0042 ≈ 8 px on a 1920 px screen), then follows it
  *  like a pen on a short string. Tuned against realistic tracker jitter at 22 fps. */
@@ -32,16 +37,26 @@ export const LM = {
 export const DEFAULTS = {
   // Comfortable box in front of you (mirrored camera coords, 0..1) mapped to the whole screen.
   box: { x0: 0.22, y0: 0.18, x1: 0.78, y1: 0.68 },
+  // Pinch: a click needs the button down at least this long before release, and the cursor
+  // stays frozen at the pinch point this long (unless the hand clearly moves), so clicks land.
+  pressDelayMs: 110,
+  clickFreezeMs: 220,
+  clickFreezeMove: 0.02, // screen widths
+  // Palm swipes: the palm must rest still briefly first (so raising a hand never swipes),
+  // then travel far enough, fast enough, mostly in one direction.
+  armStillMs: 160,
+  armSpeed: 0.35,        // frame widths per second counts as "still"
+  swipeMs: 450,
+  swipeDist: 0.13,       // frame heights
+  swipeRatio: 1.6,       // main direction vs the other
+  swipeCooldownMs: 700,
+  // Two-hand zoom: one zoom notch per this much change in the distance between the hands.
+  zoomStep: 1.12,
   pinchOn: 0.30,     // thumb-index gap / hand size below this starts a pinch
   pinchOff: 0.45,    // ...above this ends it (gap between = hysteresis, no flicker)
   pinchFrames: 2,    // frames a pinch change must hold
   modeFrames: 3,     // frames other mode changes must hold
   lostMs: 250,       // no hand for this long = lost
-  releaseTrim: 0.06, // drop trailing points where the fingers had begun to open (pinch ratio above pinchOn - this)
-  minStrokePoints: 2,
-  eraserScale: 0.85, // duster radius = this × your palm's width, as it maps onto the screen
-  eraserMin: 0.025,  // duster radius limits, in screen widths
-  eraserMax: 0.12,
   // One Euro filter (smoothing), in units of 1/1000 of the screen, plus the dead zone. Default = 'balanced'.
   minCutoff: 1.2,
   beta: 0.12,
@@ -135,59 +150,127 @@ export function boxFromCorners(a, b) {
   return { x0, y0, x1, y1 };
 }
 
-/** Palm centre and duster radius on the screen. Radius is in screen widths. */
-export function palmEraser(lm, aspect, cfg = DEFAULTS) {
+
+/** Middle of the palm (wrist and knuckles), mirrored like a selfie. Swipes follow this. */
+export function palmCentre(lm) {
   const ids = [LM.WRIST, LM.INDEX_MCP, LM.MIDDLE_MCP, 13, 17];
-  const cx = ids.reduce((s, i) => s + lm[i].x, 0) / ids.length;
-  const cy = ids.reduce((s, i) => s + lm[i].y, 0) / ids.length;
-  const c = mapToScreen({ x: 1 - cx, y: cy }, cfg.box);
-  // Palm width (index knuckle to pinky knuckle) in frame widths, then in screen widths.
-  const palmW = Math.hypot(lm[LM.INDEX_MCP].x - lm[17].x, (lm[LM.INDEX_MCP].y - lm[17].y) / aspect);
-  const r = Math.min(cfg.eraserMax, Math.max(cfg.eraserMin, cfg.eraserScale * palmW / (cfg.box.x1 - cfg.box.x0)));
-  return { x: c.x, y: c.y, r };
+  let x = 0, y = 0;
+  for (const i of ids) { x += lm[i].x; y += lm[i].y; }
+  return { x: 1 - x / ids.length, y: y / ids.length };
 }
+
+/** Where thumb and index meet, mirrored. Two-hand zoom measures between these. */
+export function pinchPoint(lm) {
+  return { x: 1 - (lm[LM.THUMB_TIP].x + lm[LM.INDEX_TIP].x) / 2, y: (lm[LM.THUMB_TIP].y + lm[LM.INDEX_TIP].y) / 2 };
+}
+
+const newSlot = () => ({ lm: null, a: null, c: null, seen: -Infinity, pinching: false, count: 0, latch: false });
 
 export function createEngine(options = {}) {
   const feel = FEEL[options.feel] || {};
   const cfg = { ...DEFAULTS, ...feel, ...options, box: { ...DEFAULTS.box, ...(options.box || {}) } };
   const fx = new OneEuro(cfg.minCutoff, cfg.beta, cfg.dCutoff);
   const fy = new OneEuro(cfg.minCutoff, cfg.beta, cfg.dCutoff);
-  let mode = 'lost', pending = null, pendingCount = 0;
-  let pinching = false, pinchCount = 0, pinchFrom = null; // where the pinch began, before it was confirmed
-  let lastSeen = -Infinity, pos = { x: 0.5, y: 0.5 }, rawPos = { x: 0.5, y: 0.5 };
-  let held = null; // dead-zone ("pen on a string") position
-  let stroke = null; // points [x, y, t]
-  let eraser = null;
+  let held = null;                 // dead-zone position
+  let mode = 'lost', pending = null, pendingCount = 0, lastSeen = -Infinity;
+  let pos = { x: 0.5, y: 0.5 };
+  const slots = [newSlot(), newSlot()];
+  let primary = 0;
+  let press = null;                // { t0, at, down, free }
+  let palm = null;                 // { stillSince, armed, trail, last }
+  let cooldownUntil = -Infinity;
+  let zoom = null;                 // { base, level }
+
+  const resetFilter = () => { fx.reset(); fy.reset(); held = null; };
+  const aspectDist = (a, b, aspect) => Math.hypot((a.x - b.x) * aspect, a.y - b.y);
+
+  /** Match this frame's hands to the two slots, keeping each hand in its slot between frames. */
+  function assign(hands, t, aspect) {
+    const anchors = hands.map(anchor);
+    const order = [null, null];
+    if (hands.length === 1) {
+      let best = slots[primary].a || !slots[1 - primary].a ? primary : 1 - primary, bd = Infinity;
+      slots.forEach((s, i) => { if (s.a && t - s.seen <= cfg.lostMs) { const dd = aspectDist(s.a, anchors[0], aspect); if (dd < bd) { bd = dd; best = i; } } });
+      order[best] = 0;
+    } else if (hands.length === 2) {
+      const cost = (i, j) => (slots[i].a ? aspectDist(slots[i].a, anchors[j], aspect) : 0.5);
+      if (cost(0, 0) + cost(1, 1) <= cost(0, 1) + cost(1, 0)) { order[0] = 0; order[1] = 1; } else { order[0] = 1; order[1] = 0; }
+    }
+    slots.forEach((s, i) => {
+      const k = order[i];
+      if (k === null) {
+        s.lm = null;
+        if (t - s.seen > cfg.lostMs) Object.assign(s, newSlot()); // gone for good: forget its pinch
+        return;
+      }
+      s.lm = hands[k]; s.a = anchors[k]; s.seen = t;
+      s.c = classify(s.lm, aspect);
+      const want = s.pinching ? s.c.pr < cfg.pinchOff : s.c.pr < cfg.pinchOn;
+      if (want !== s.pinching) {
+        if (++s.count >= cfg.pinchFrames) { s.pinching = want; s.count = 0; if (!want) s.latch = false; }
+      } else s.count = 0;
+    });
+  }
+
+  function endPress(events, { cancel = false } = {}) {
+    if (!press) return;
+    if (press.down) events.push({ type: 'up' });
+    else if (!cancel) events.push({ type: 'down' }, { type: 'up' }); // quick pinch = click
+    press = null;
+  }
 
   function setMode(next, events, t) {
     if (next === mode) return;
-    if (mode === 'drawing') endStroke(events);
-    if (next === 'drawing') {
-      // Start from where the fingers first met, not where the pinch was confirmed a frame or two later.
-      const p0 = pinchFrom || pos;
-      stroke = [[p0.x, p0.y, t, 0]];
-      events.push({ type: 'strokeStart', x: p0.x, y: p0.y });
+    if (mode === 'pressing') endPress(events, { cancel: next === 'lost' || next === 'zooming' });
+    if (mode === 'palm') palm = null;
+    if (next === 'pressing') {
+      press = { t0: t, at: { ...pos }, down: false, free: false };
+      events.push({ type: 'pinchStart', raw: slots[primary].a });
     }
+    if (next === 'palm') palm = { stillSince: null, armed: false, trail: [], last: null };
     mode = next;
   }
 
-  function endStroke(events) {
-    if (!stroke) return;
-    // Opening the fingers to lift the pen drags it a little. Drop the points recorded
-    // after the opening began (the pinch ratio was already climbing), not a fixed time,
-    // so short strokes such as arrowheads survive.
-    let n = stroke.length;
-    while (n > cfg.minStrokePoints && stroke[n - 1][3] > cfg.pinchOn - cfg.releaseTrim) n--;
-    const pts = stroke.slice(0, n);
-    events.push({ type: 'strokeEnd', points: pts.map(p => [p[0], p[1]]) });
-    stroke = null;
+  function swipes(s, t, aspect, events) {
+    const p = palmCentre(s.lm);
+    const last = palm.last;
+    palm.last = { ...p, t };
+    const speed = last ? aspectDist(p, last, aspect) / Math.max(0.001, (t - last.t) / 1000) : 0;
+    if (!palm.armed) {
+      if (speed < cfg.armSpeed && t >= cooldownUntil) {
+        palm.stillSince ??= t;
+        if (t - palm.stillSince >= cfg.armStillMs) { palm.armed = true; palm.trail = [{ ...p, t }]; }
+      } else palm.stillSince = null;
+      return;
+    }
+    palm.trail.push({ ...p, t });
+    palm.trail = palm.trail.filter(q => t - q.t <= cfg.swipeMs);
+    const first = palm.trail[0];
+    const dx = (p.x - first.x) * aspect, dy = p.y - first.y;
+    const ax = Math.abs(dx), ay = Math.abs(dy);
+    let action = null;
+    if (ax > cfg.swipeDist && ax > ay * cfg.swipeRatio) action = dx < 0 ? 'back' : null; // right swipe: nothing yet
+    else if (ay > cfg.swipeDist && ay > ax * cfg.swipeRatio) action = dy > 0 ? 'minimise' : 'restore';
+    if (action) {
+      events.push({ type: action });
+      palm.armed = false; palm.stillSince = null; palm.trail = [];
+      cooldownUntil = t + cfg.swipeCooldownMs;
+    } else if (ax > cfg.swipeDist) { // a right swipe: re-arm so it can't turn into something else
+      palm.armed = false; palm.stillSince = null; palm.trail = [];
+    }
+  }
+
+  function out(events, extra = {}) {
+    const move = mode === 'pointing' || (mode === 'pressing' && press?.free);
+    const at = mode === 'pressing' && press && !press.free ? press.at : pos;
+    return { mode, x: at.x, y: at.y, move, events, palm: palm ? { armed: palm.armed } : null, zoom: null, ...extra };
   }
 
   return {
     get mode() { return mode; },
     get config() { return cfg; },
     setBox(box) { cfg.box = { ...box }; },
-    /** Change the pen feel (smoothing) on the fly, keeping any stroke in progress. */
+    /** Change the cursor feel (smoothing) on the fly. */
     setFeel(name) {
       const f = FEEL[name];
       if (!f) return;
@@ -195,57 +278,81 @@ export function createEngine(options = {}) {
       for (const filt of [fx, fy]) { filt.minCutoff = f.minCutoff; filt.beta = f.beta; }
       held = null;
     },
-    /** Feed one camera frame. `lm` is the 21 landmarks or null; `aspect` = frame width / height. */
-    update(lm, tMs, aspect = 16 / 9) {
+    /** Feed one camera frame: `hands` is an array of 0-2 landmark sets (or a single set, or null). */
+    update(hands, tMs, aspect = 16 / 9) {
       const events = [];
-      if (!lm) {
+      if (hands && hands.length && !Array.isArray(hands[0])) hands = [hands]; // a single hand's landmarks
+      hands = (hands || []).filter(Boolean).slice(0, 2);
+      if (!hands.length) {
         if (tMs - lastSeen > cfg.lostMs) {
+          if (zoom) zoom = null;
           setMode('lost', events, tMs);
-          pinching = false; pinchCount = 0; fx.reset(); fy.reset(); held = null;
+          slots.forEach(s => Object.assign(s, newSlot()));
+          pending = null; resetFilter();
         }
-        return { mode, x: pos.x, y: pos.y, events };
+        return out(events);
       }
       lastSeen = tMs;
-      const c = classify(lm, aspect);
+      assign(hands, tMs, aspect);
 
-      // Pinch with hysteresis, held for a couple of frames either way.
-      const wantPinch = pinching ? c.pr < cfg.pinchOff : c.pr < cfg.pinchOn;
-      const a = anchor(lm);
-      rawPos = mapToScreen(a, cfg.box);
-      const smooth = { x: fx.filter(rawPos.x * 1000, tMs) / 1000, y: fy.filter(rawPos.y * 1000, tMs) / 1000 };
-      // Dead zone: the pen only moves once the hand has moved farther than deadZone, then trails
-      // it by that much. A still hand's leftover jitter stays inside it, so the pen rests still.
+      // ---- two hands, both pinching: zoom ----
+      const [s0, s1] = slots;
+      if (s0.lm && s1.lm && s0.pinching && s1.pinching) {
+        const a = pinchPoint(s0.lm), b = pinchPoint(s1.lm), dist = aspectDist(a, b, aspect);
+        if (!zoom) {
+          setMode('zooming', events, tMs);
+          zoom = { base: Math.max(0.02, dist), level: 0 };
+        }
+        const level = Math.round(Math.log(Math.max(0.02, dist) / zoom.base) / Math.log(cfg.zoomStep));
+        if (level !== zoom.level) { events.push({ type: 'zoom', steps: level - zoom.level }); zoom.level = level; }
+        const sa = mapToScreen(a, cfg.box), sb = mapToScreen(b, cfg.box);
+        return out(events, { zoom: { a: sa, b: sb, level: zoom.level } });
+      }
+      if (zoom) {
+        // Zoom over: a hand that is still pinching must let go before it can click.
+        zoom = null;
+        slots.forEach(s => { if (s.pinching) s.latch = true; });
+        setMode('ready', events, tMs);
+        pending = null;
+      }
+
+      // ---- one hand drives: the primary ----
+      const active = i => slots[i].lm && ((slots[i].pinching && !slots[i].latch) || slots[i].c?.point);
+      if (!slots[primary].lm) { primary = 1 - primary; resetFilter(); }
+      else if (mode !== 'pressing' && !active(primary) && active(1 - primary)) { primary = 1 - primary; resetFilter(); }
+      const s = slots[primary];
+      if (!s.lm) return out(events);
+
+      const raw = mapToScreen(s.a, cfg.box);
+      const smooth = { x: fx.filter(raw.x * 1000, tMs) / 1000, y: fy.filter(raw.y * 1000, tMs) / 1000 };
       if (!held || !cfg.deadZone) held = smooth;
       else {
-        const dx = smooth.x - held.x, dy = (smooth.y - held.y) / cfg.screenAspect, d = Math.hypot(dx, dy);
-        if (d > cfg.deadZone) { const k = (d - cfg.deadZone) / d; held = { x: held.x + (smooth.x - held.x) * k, y: held.y + (smooth.y - held.y) * k }; }
+        const dx = smooth.x - held.x, dy = (smooth.y - held.y) / cfg.screenAspect, dd = Math.hypot(dx, dy);
+        if (dd > cfg.deadZone) { const k = (dd - cfg.deadZone) / dd; held = { x: held.x + (smooth.x - held.x) * k, y: held.y + (smooth.y - held.y) * k }; }
       }
       pos = held;
 
-      if (wantPinch !== pinching) {
-        if (pinchCount === 0 && wantPinch) pinchFrom = { ...pos };
-        if (++pinchCount >= cfg.pinchFrames) { pinching = wantPinch; pinchCount = 0; }
-      } else { pinchCount = 0; if (!pinching) pinchFrom = null; }
-
-      const target = pinching ? 'drawing' : c.palm ? 'erasing' : c.point ? 'pointing' : 'ready';
-      if (target === 'drawing' || mode === 'drawing') {
-        // Pinch already debounced: act at once so the first and last ink isn't lost.
+      const pinch = s.pinching && !s.latch;
+      const target = pinch ? 'pressing' : s.c.palm ? 'palm' : s.c.point ? 'pointing' : 'ready';
+      if (target === 'pressing' || mode === 'pressing' || mode === 'lost' || mode === 'zooming') {
+        // Pinch is already debounced; coming back into view acts at once.
         pending = null; pendingCount = 0;
         setMode(target, events, tMs);
       } else if (target !== mode) {
         if (target === pending) { if (++pendingCount >= cfg.modeFrames) { setMode(target, events, tMs); pending = null; } }
-        else { pending = target; pendingCount = 1; if (mode === 'lost') { setMode(target, events, tMs); pending = null; } }
+        else { pending = target; pendingCount = 1; }
       } else { pending = null; pendingCount = 0; }
 
-      if (mode === 'drawing' && stroke) {
-        stroke.push([pos.x, pos.y, tMs, c.pr]);
-        pinchFrom = null;
-        events.push({ type: 'strokePoint', x: pos.x, y: pos.y });
+      if (mode === 'pressing' && press) {
+        if (!press.down && tMs - press.t0 >= cfg.pressDelayMs) { events.push({ type: 'down' }); press.down = true; }
+        if (!press.free) {
+          const moved = Math.hypot(pos.x - press.at.x, (pos.y - press.at.y) / cfg.screenAspect);
+          if (tMs - press.t0 >= cfg.clickFreezeMs || moved > cfg.clickFreezeMove) press.free = true;
+        }
       }
-      // The duster: centred on the palm, as wide as the palm (as it maps onto the screen).
-      eraser = mode === 'erasing' ? palmEraser(lm, aspect, cfg) : null;
+      if (mode === 'palm' && palm) swipes(s, tMs, aspect, events);
 
-      return { mode, x: pos.x, y: pos.y, eraser, raw: a, pinch: c.pr, events };
+      return out(events, { raw: s.a });
     },
   };
 }

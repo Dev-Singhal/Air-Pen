@@ -14,13 +14,13 @@
 
   <!-- 1. Gestures -->
   <section data-step="0">
-    <h1>Draw on your screen with your hand</h1>
-    <p class="lead">Air Pen watches your hand through the webcam and turns it into a pen. Everything runs on this computer: no video is saved or sent anywhere.</p>
+    <h1>Control your computer with your hand</h1>
+    <p class="lead">Air Pen watches your hands through the webcam and turns them into a mouse. Everything runs on this computer: no video is saved or sent anywhere.</p>
     <div class="gestures">
-      <figure><canvas data-pose="pinch"></canvas><figcaption><b>Pinch</b>Draw</figcaption></figure>
-      <figure><canvas data-pose="point"></canvas><figcaption><b>Point</b>Laser pointer</figcaption></figure>
-      <figure><canvas data-pose="wipe"></canvas><figcaption><b>Open palm</b>Duster: wipe ink away</figcaption></figure>
-      <figure><canvas data-pose="rest"></canvas><figcaption><b>Relaxed hand</b>Move without drawing</figcaption></figure>
+      <figure><canvas data-pose="point"></canvas><figcaption><b>Point</b>Move the cursor. Relax your hand to leave it where it is.</figcaption></figure>
+      <figure><canvas data-pose="pinch"></canvas><figcaption><b>Pinch</b>Click. Pinch and hold to drag.</figcaption></figure>
+      <figure><canvas data-pose="swipe"></canvas><figcaption><b>Open palm, rest, swipe</b>← back · ↓ minimise · ↑ bring back</figcaption></figure>
+      <figure><canvas data-pose="zoom"></canvas><figcaption><b>Pinch with both hands</b>Spread to zoom in, close to zoom out</figcaption></figure>
     </div>
     <p class="privacy">The camera runs only while Air Pen is on. Turn it off any time with <span id="toggleKey">Alt + P</span>.</p>
   </section>
@@ -33,7 +33,7 @@
     <div class="row"><button class="primary" id="camOn">Turn on the camera</button><span class="note" id="fps"></span></div>
     <p class="note speed" id="speedTip"></p>
     <div class="feel">
-      <span>Pen feel</span>
+      <span>Cursor feel</span>
       <div class="seg" id="feel">
         <button data-feel="responsive">Responsive</button>
         <button data-feel="balanced">Balanced</button>
@@ -45,8 +45,8 @@
 
   <!-- 3. Calibrate -->
   <section data-step="2" hidden>
-    <h1>Set your drawing area</h1>
-    <p class="lead">Pick a comfortable box in front of you. Small hand movements inside it cover the whole screen, so you never have to stretch.</p>
+    <h1>Set your control area</h1>
+    <p class="lead">Pick a comfortable box in front of you. Small hand movements inside it reach the whole screen, so you never have to stretch.</p>
     <div class="stage"><canvas id="calib"></canvas><div class="badge" id="calibMsg">Your current area is shown in yellow</div></div>
     <div class="row">
       <button class="primary" id="calibStart">Calibrate</button>
@@ -57,13 +57,14 @@
 
   <!-- 4. In class -->
   <section data-step="3" hidden>
-    <h1>Using it in class</h1>
+    <h1>Good to know</h1>
     <ul class="tips">
-      <li><b>Share your entire screen</b>, not a single window. Zoom, Meet, Teams, OBS and Loom then show your ink to students. When you share one window, the ink isn't part of it.</li>
-      <li><b>Camera on in the call too?</b> If the call says your camera is busy, your computer lets only one app use it at a time. Turn your camera off in the call while you draw.</li>
+      <li><b>Relax your hand to stop.</b> The cursor only moves while you point, so you can rest your hand anywhere without the cursor drifting.</li>
+      <li><b>Swipes wait for a still palm.</b> Open your palm, hold it still for a moment (the arrows light up), then swipe. Raising or lowering your hand never swipes by accident.</li>
+      <li><b>Your mouse and trackpad keep working</b> the whole time. Turn Air Pen off any time with <span id="toggleKey2">Alt + P</span>.</li>
+      <li><b>Apps running as administrator</b> (some installers and settings windows) can't be controlled by gestures. That's a Windows rule.</li>
     </ul>
-    <label class="toggle"><input type="checkbox" id="hide" checked><span></span>Hide the Air Pen controls from students<small>The pill and this window won't show in screen shares or recordings. Your ink always does.</small></label>
-    <table class="keys" id="keys"></table>
+    <label class="toggle"><input type="checkbox" id="hide" checked><span></span>Hide the Air Pen controls in screen shares<small>The pill and this window won't show in screen shares or recordings.</small></label>
   </section>
 
   <footer>
