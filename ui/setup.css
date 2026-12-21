@@ -9,6 +9,12 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 main { height: 100%; display: flex; flex-direction: column; padding: 22px 28px 20px; }
 header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
 .brand { font-weight: 650; display: flex; align-items: center; gap: 8px; }
+.feel { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: center; margin-top: 14px; }
+.feel > span { color: var(--muted); font-size: 13px; }
+.feel small { grid-column: 2; color: var(--muted); font-size: 12px; }
+.seg { display: inline-flex; background: rgba(255,255,255,0.05); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; justify-self: start; }
+.seg button { border: 0; background: none; padding: 5px 12px; border-radius: 7px; font-size: 13px; color: var(--muted); }
+.seg button.on { background: rgba(255,255,255,0.12); color: var(--text); }
 .brand .ver { color: var(--muted); font-weight: 400; font-size: 12px; }
 .speed { margin: 8px 0 0; max-width: 52ch; }
 .speed.warn { color: var(--chalk); }

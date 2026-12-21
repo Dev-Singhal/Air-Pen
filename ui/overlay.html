@@ -33,7 +33,7 @@ if (T) {
 // Draw only while something is on screen or moving, to keep the CPU free.
 let idleFrames = 0;
 function loop(now) {
-  const busy = ink.active || ink.laser.length || ink.clearing || ink.fadeInk || ink.cursor.alpha > 0.02 || ink.dirty;
+  const busy = ink.busy;
   if (busy) { idleFrames = 0; ink.frame(now); }
   else if (idleFrames++ < 2) ink.frame(now);
   requestAnimationFrame(loop);

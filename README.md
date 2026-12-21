@@ -2,7 +2,7 @@
 
 Draw on your screen with your hand, for teaching on video calls. Pinch in the air to write over slides, PDFs or a whiteboard. Students see the ink in any screen share or recording.
 
-- **Pinch** to draw · **point** for a laser pointer · **open palm** to pause · **palm swipe left** to undo
+- **Pinch** to draw · **point** for a laser pointer · **open palm** is a duster that wipes away ink it passes over
 - Works with Zoom, Google Meet, Teams, OBS, Loom: anything that shares or records your **entire screen**
 - Windows and Mac. Hand tracking runs on your computer (Google MediaPipe); no video is saved or sent anywhere
 - The Air Pen controls are hidden from screen shares by default; only your ink shows
@@ -12,11 +12,11 @@ Draw on your screen with your hand, for teaching on video calls. Pinch in the ai
 | | Windows | Mac |
 |---|---|---|
 | Turn Air Pen on or off | Alt + P | ⌥ + P |
-| Undo the last stroke | Ctrl + Alt + Z | ⌘ + ⌥ + Z |
+| Undo (also brings back wiped ink) | Ctrl + Alt + Z | ⌘ + ⌥ + Z |
 | Clear everything | Ctrl + Alt + X | ⌘ + ⌥ + X |
 | Ink colour (white, yellow, red, blue, green) | Ctrl + Alt + 1 … 5 | ⌘ + ⌥ + 1 … 5 |
 | Fine or bold pen | Ctrl + Alt + T | ⌘ + ⌥ + T |
-| Fading ink (strokes vanish after 3 s) | Ctrl + Alt + L | ⌘ + ⌥ + L |
+| Glowing ink (red strokes that fade away like a trail) | Ctrl + Alt + L | ⌘ + ⌥ + L |
 
 ## How it works
 
@@ -40,7 +40,9 @@ Design choices worth knowing:
 - **Pinch hysteresis**: a pinch starts below a thumb-index gap of 0.30 hand sizes and ends above 0.45, each held 2 frames, so ink never flickers on and off.
 - **A fist is never a pinch**: a curled index finger with the thumb resting on it also brings the tips together. Pinches need the index finger reaching out.
 - **Release trim**: opening your fingers drags the pen slightly. Points recorded after the fingers started opening are dropped, so strokes end where you meant.
-- **One Euro filter** smooths the pen: steady when you move slowly, responsive when you move fast.
+- **One Euro filter** smooths the pen: steady when you move slowly, responsive when you move fast. *Pen feel* in setup picks how much: Responsive (default, least delay), Balanced or Steady.
+- **The tip leads**: while drawing, the ink's tip reaches to the newest, unsmoothed hand position, so the line keeps up with your hand; the smoothed points replace it a frame later.
+- **Duster**: an open palm erases inside a circle the width of your palm, sweeping between frames so fast wipes leave no gaps. Wiped strokes split into pieces with blunt ends. Each wipe is one undo step.
 - **Drawing area**: a comfortable box in front of you (set in calibration) maps to the whole screen, so small movements cover it without stretching.
 
 ## Build
@@ -60,7 +62,7 @@ Pushing to GitHub builds the Windows installer and Mac app automatically (`.gith
 
 ## Test without a camera
 
-- `npm test` runs the gesture engine tests (pinch, point, palm, swipe, smoothing, fist rejection, stroke trimming) with simulated hands.
+- `npm test` runs the gesture engine tests (pinch, point, duster, pen feel, smoothing, fist rejection, stroke trimming) with simulated hands.
 - `ui/demo.html` (serve the `ui` folder, e.g. `npx serve ui`) draws with a simulated hand driven by your mouse: hold click to pinch, hold P to point, hold H for an open palm.
 - `AIRPEN_SIM=1` when launching the app draws a short scripted sketch a few seconds after start, through the real overlay.
 
@@ -69,7 +71,7 @@ Pushing to GitHub builds the Windows installer and Mac app automatically (`.gith
 1. **Camera sharing**: open the Windows Camera app, then join a test Google Meet with your camera on. If both show video, your camera can be shared; otherwise turn your camera off in calls while drawing.
 2. Install, open Air Pen, go through setup. In *Check your camera*, the skeleton should follow your hand at 25–30 frames a second.
 3. Calibrate: pinch top-left, then bottom-right of a comfortable box in front of your chest.
-4. Open a slide, press Alt + P, write a few words, circle something, point with the laser, swipe to undo.
+4. Open a slide, press Alt + P, write a few words, circle something, point with the laser, wipe part of it with an open palm, undo.
 5. Start a Meet with yourself on a second device (or record with OBS) and **share your entire screen**: the ink should appear; the pill should not.
 6. Things to tune if they feel off: pinch thresholds and smoothing in `ui/gestures.js` (`DEFAULTS`), stroke look in `ui/ink.js`.
 

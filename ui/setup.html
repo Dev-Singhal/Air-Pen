@@ -19,8 +19,8 @@
     <div class="gestures">
       <figure><canvas data-pose="pinch"></canvas><figcaption><b>Pinch</b>Draw</figcaption></figure>
       <figure><canvas data-pose="point"></canvas><figcaption><b>Point</b>Laser pointer</figcaption></figure>
-      <figure><canvas data-pose="palm"></canvas><figcaption><b>Open palm</b>Pause</figcaption></figure>
-      <figure><canvas data-pose="swipe"></canvas><figcaption><b>Palm swipe left</b>Undo</figcaption></figure>
+      <figure><canvas data-pose="wipe"></canvas><figcaption><b>Open palm</b>Duster: wipe ink away</figcaption></figure>
+      <figure><canvas data-pose="rest"></canvas><figcaption><b>Relaxed hand</b>Move without drawing</figcaption></figure>
     </div>
     <p class="privacy">The camera runs only while Air Pen is on. Turn it off any time with <span id="toggleKey">Alt + P</span>.</p>
   </section>
@@ -32,6 +32,15 @@
     <div class="stage"><canvas id="live"></canvas><div class="badge" id="liveMode">Camera off</div></div>
     <div class="row"><button class="primary" id="camOn">Turn on the camera</button><span class="note" id="fps"></span></div>
     <p class="note speed" id="speedTip"></p>
+    <div class="feel">
+      <span>Pen feel</span>
+      <div class="seg" id="feel">
+        <button data-feel="responsive">Responsive</button>
+        <button data-feel="balanced">Balanced</button>
+        <button data-feel="steady">Steady</button>
+      </div>
+      <small id="feelTip"></small>
+    </div>
   </section>
 
   <!-- 3. Calibrate -->

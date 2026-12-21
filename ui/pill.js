@@ -16,13 +16,13 @@ const pill = $('pill');
 const KEY = 'airpen.settings.v1';
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
 const settings = {
-  color: 0, size: 0, fadeInk: false, box: DEFAULTS.box, hideFromCapture: true, onboarded: false,
+  color: 0, size: 0, fadeInk: false, feel: 'responsive', box: DEFAULTS.box, hideFromCapture: true, onboarded: false,
   ...saved,
 };
 const save = () => localStorage.setItem(KEY, JSON.stringify(settings));
 
 let enabled = false;
-let engine = createEngine({ box: settings.box });
+let engine = createEngine({ box: settings.box, feel: settings.feel });
 let tracker = new Tracker($('video'));
 let setupOpen = false;
 let calib = null; // { step: 1 | 2, first }
@@ -37,7 +37,7 @@ const COPY = {
   ready: () => ['Ready', 'Pinch to draw, point to aim'],
   drawing: () => ['Drawing', 'Open your fingers to lift'],
   pointing: () => ['Laser', 'Pinch to draw'],
-  paused: () => ['Paused', 'Swipe left to undo'],
+  erasing: () => ['Duster', 'Wipe over ink to erase'],
 };
 
 function setStatus(mode, title, hint) {
@@ -67,7 +67,7 @@ function onFrame(lm, t, aspect) {
     if (f.events.some(e => e.type === 'strokeStart') && f.raw) markCorner(f.raw);
   }
 
-  emitTo('overlay', 'airpen:pen', { mode: calib ? (f.mode === 'lost' ? 'lost' : 'ready') : f.mode, x: f.x, y: f.y, lead: calib ? null : f.lead, events });
+  emitTo('overlay', 'airpen:pen', { mode: calib ? (f.mode === 'lost' ? 'lost' : 'ready') : f.mode, x: f.x, y: f.y, lead: calib ? null : f.lead, eraser: calib ? null : f.eraser, events });
   if (setupOpen) emitTo('setup', 'airpen:hand', { lm, mode: f.mode, raw: f.raw || null, box: engine.config.box, calib: calib?.step || 0, fps: tracker.fps, camFps: tracker.camFps, detectMs: Math.round(tracker.detectMs), delegate: tracker.delegate });
 
   if (!calib && f.mode !== lastMode) { lastMode = f.mode; setStatus(f.mode); }
@@ -80,7 +80,7 @@ async function start() {
   await invoke('set_pen', { enabled: true });
   paintStyle();
   try {
-    engine = createEngine({ box: settings.box });
+    engine = createEngine({ box: settings.box, feel: settings.feel });
     lastMode = null;
     await tracker.start(onFrame);
     // Turned off while the camera was still starting: don't leave it running.
@@ -151,7 +151,7 @@ async function simulate() {
   enabled = true;
   await invoke('set_pen', { enabled: true });
   paintStyle();
-  engine = createEngine({ box: settings.box });
+  engine = createEngine({ box: settings.box, feel: settings.feel });
   lastMode = null;
   const b = settings.box, wait = ms => new Promise(r => setTimeout(r, ms));
   let t = performance.now(), seed = 1;
@@ -167,7 +167,9 @@ async function simulate() {
   await go(line(0.36, 0.3, 0.4, 0.6, 10), 'fist');
   command('color:2');
   await go(line(0.4, 0.6, 0.7, 0.6, 24), 'pinch');
-  await go(line(0.7, 0.6, 0.6, 0.4, 10), 'fist');
+  await go(line(0.7, 0.6, 0.55, 0.45, 10), 'fist');
+  await go(line(0.55, 0.45, 0.55, 0.75, 14), 'palm'); // wipe through the red line
+  await go(line(0.55, 0.75, 0.6, 0.4, 10), 'fist');
   await go(line(0.6, 0.4, 0.85, 0.35, 30), 'point');
   setStatus(pill.dataset.mode, 'Simulation done', `${labels.toggle} to stop`);
 }
@@ -182,7 +184,7 @@ function command(cmd) {
   if (cmd === 'size') { settings.size = (settings.size + 1) % SIZES.length; save(); return paintStyle(); }
   if (cmd === 'fade') {
     settings.fadeInk = !settings.fadeInk; save(); paintStyle();
-    return setStatus(pill.dataset.mode, settings.fadeInk ? 'Fading ink on' : 'Fading ink off', settings.fadeInk ? 'Strokes vanish after 3 s' : 'Strokes stay until cleared');
+    return setStatus(pill.dataset.mode, settings.fadeInk ? 'Glowing ink on' : 'Glowing ink off', settings.fadeInk ? 'Red strokes that fade away' : 'Strokes stay until cleared');
   }
   if (cmd.startsWith('color:')) {
     settings.color = Number(cmd.slice(6)) % COLORS.length; save(); paintStyle();
@@ -208,6 +210,10 @@ if (T) {
     if (m.pen === 'off') stop();
     if (m.hideFromCapture !== undefined) { settings.hideFromCapture = m.hideFromCapture; save(); invoke('set_hidden_from_capture', { hidden: m.hideFromCapture }); }
     if (m.onboarded) { settings.onboarded = true; save(); }
+    if (m.feel) {
+      settings.feel = m.feel; save();
+      engine.setFeel(m.feel);
+    }
     if (m.hello) emitTo('setup', 'airpen:settings', { ...settings, enabled, labels });
   });
   invoke('hotkey_labels').then(list => {

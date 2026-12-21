@@ -2,15 +2,22 @@
 //
 // Input: MediaPipe's 21 hand landmarks (x, y in 0..1 of the camera frame).
 // Output, per frame: the pen mode, the pen position (0..1 of the screen) and
-// events (stroke start/point/end, undo).
+// events (stroke start/point/end), plus the eraser (duster) while the palm is open.
 //
 // Modes:
 //   off      engine not running
 //   lost     no hand in view
-//   paused   open palm: nothing draws, the cursor dims
+//   erasing  open palm: a duster the size of your palm wipes ink it passes over
 //   ready    hand in view, not drawing, not pointing
 //   pointing index finger out: laser pointer
 //   drawing  thumb and index pinched: ink
+
+/** Pen feel presets: how much the pen is smoothed. Less smoothing = less lag, more shake. */
+export const FEEL = {
+  responsive: { minCutoff: 3.0, beta: 0.04 },
+  balanced: { minCutoff: 1.8, beta: 0.02 },
+  steady: { minCutoff: 1.0, beta: 0.012 },
+};
 
 export const LM = {
   WRIST: 0, THUMB_MCP: 2, THUMB_IP: 3, THUMB_TIP: 4,
@@ -29,13 +36,12 @@ export const DEFAULTS = {
   lostMs: 250,       // no hand for this long = lost
   releaseTrim: 0.06, // drop trailing points where the fingers had begun to open (pinch ratio above pinchOn - this)
   minStrokePoints: 2,
-  swipeMs: 380,      // open-palm swipe left within this time = undo
-  swipeDx: 0.22,
-  swipeMaxDy: 0.12,
-  swipeCooldownMs: 900,
-  // One Euro filter (smoothing), in units of 1/1000 of the screen.
-  minCutoff: 1.0,
-  beta: 0.012,
+  eraserScale: 0.85, // duster radius = this × your palm's width, as it maps onto the screen
+  eraserMin: 0.025,  // duster radius limits, in screen widths
+  eraserMax: 0.12,
+  // One Euro filter (smoothing), in units of 1/1000 of the screen. Default = 'responsive'.
+  minCutoff: 3.0,
+  beta: 0.04,
   dCutoff: 1.0,
 };
 
@@ -120,15 +126,28 @@ export function boxFromCorners(a, b) {
   return { x0, y0, x1, y1 };
 }
 
+/** Palm centre and duster radius on the screen. Radius is in screen widths. */
+export function palmEraser(lm, aspect, cfg = DEFAULTS) {
+  const ids = [LM.WRIST, LM.INDEX_MCP, LM.MIDDLE_MCP, 13, 17];
+  const cx = ids.reduce((s, i) => s + lm[i].x, 0) / ids.length;
+  const cy = ids.reduce((s, i) => s + lm[i].y, 0) / ids.length;
+  const c = mapToScreen({ x: 1 - cx, y: cy }, cfg.box);
+  // Palm width (index knuckle to pinky knuckle) in frame widths, then in screen widths.
+  const palmW = Math.hypot(lm[LM.INDEX_MCP].x - lm[17].x, (lm[LM.INDEX_MCP].y - lm[17].y) / aspect);
+  const r = Math.min(cfg.eraserMax, Math.max(cfg.eraserMin, cfg.eraserScale * palmW / (cfg.box.x1 - cfg.box.x0)));
+  return { x: c.x, y: c.y, r };
+}
+
 export function createEngine(options = {}) {
-  const cfg = { ...DEFAULTS, ...options, box: { ...DEFAULTS.box, ...(options.box || {}) } };
+  const feel = FEEL[options.feel] || {};
+  const cfg = { ...DEFAULTS, ...feel, ...options, box: { ...DEFAULTS.box, ...(options.box || {}) } };
   const fx = new OneEuro(cfg.minCutoff, cfg.beta, cfg.dCutoff);
   const fy = new OneEuro(cfg.minCutoff, cfg.beta, cfg.dCutoff);
   let mode = 'lost', pending = null, pendingCount = 0;
   let pinching = false, pinchCount = 0, pinchFrom = null; // where the pinch began, before it was confirmed
   let lastSeen = -Infinity, pos = { x: 0.5, y: 0.5 }, rawPos = { x: 0.5, y: 0.5 };
   let stroke = null; // points [x, y, t]
-  let palmTrail = [], lastSwipe = -Infinity;
+  let eraser = null;
 
   function setMode(next, events, t) {
     if (next === mode) return;
@@ -139,7 +158,6 @@ export function createEngine(options = {}) {
       stroke = [[p0.x, p0.y, t, 0]];
       events.push({ type: 'strokeStart', x: p0.x, y: p0.y });
     }
-    if (next !== 'paused') palmTrail = [];
     mode = next;
   }
 
@@ -155,20 +173,17 @@ export function createEngine(options = {}) {
     stroke = null;
   }
 
-  function detectSwipe(t, events) {
-    palmTrail = palmTrail.filter(p => t - p.t <= cfg.swipeMs);
-    if (palmTrail.length < 3 || t - lastSwipe < cfg.swipeCooldownMs) return;
-    const first = palmTrail[0], last = palmTrail[palmTrail.length - 1];
-    if (first.x - last.x > cfg.swipeDx && Math.abs(last.y - first.y) < cfg.swipeMaxDy) {
-      lastSwipe = t; palmTrail = [];
-      events.push({ type: 'undo' });
-    }
-  }
-
   return {
     get mode() { return mode; },
     get config() { return cfg; },
     setBox(box) { cfg.box = { ...box }; },
+    /** Change the pen feel (smoothing) on the fly, keeping any stroke in progress. */
+    setFeel(name) {
+      const f = FEEL[name];
+      if (!f) return;
+      Object.assign(cfg, f);
+      for (const filt of [fx, fy]) { filt.minCutoff = f.minCutoff; filt.beta = f.beta; }
+    },
     /** Feed one camera frame. `lm` is the 21 landmarks or null; `aspect` = frame width / height. */
     update(lm, tMs, aspect = 16 / 9) {
       const events = [];
@@ -193,7 +208,7 @@ export function createEngine(options = {}) {
         if (++pinchCount >= cfg.pinchFrames) { pinching = wantPinch; pinchCount = 0; }
       } else { pinchCount = 0; if (!pinching) pinchFrom = null; }
 
-      const target = pinching ? 'drawing' : c.palm ? 'paused' : c.point ? 'pointing' : 'ready';
+      const target = pinching ? 'drawing' : c.palm ? 'erasing' : c.point ? 'pointing' : 'ready';
       if (target === 'drawing' || mode === 'drawing') {
         // Pinch already debounced: act at once so the first and last ink isn't lost.
         pending = null; pendingCount = 0;
@@ -208,11 +223,12 @@ export function createEngine(options = {}) {
         pinchFrom = null;
         events.push({ type: 'strokePoint', x: pos.x, y: pos.y });
       }
-      if (c.palm) { palmTrail.push({ x: 1 - lm[LM.MIDDLE_MCP].x, y: lm[LM.MIDDLE_MCP].y, t: tMs }); detectSwipe(tMs, events); }
+      // The duster: centred on the palm, as wide as the palm (as it maps onto the screen).
+      eraser = mode === 'erasing' ? palmEraser(lm, aspect, cfg) : null;
 
       // lead: the newest unsmoothed position. The overlay draws the stroke's tip out to it,
       // so the ink keeps up with your hand; the smoothed points replace it a frame later.
-      return { mode, x: pos.x, y: pos.y, lead: rawPos, raw: a, pinch: c.pr, events };
+      return { mode, x: pos.x, y: pos.y, lead: rawPos, eraser, raw: a, pinch: c.pr, events };
     },
   };
 }

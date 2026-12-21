@@ -167,7 +167,7 @@ fn register_hotkeys(app: &AppHandle) {
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let pen = CheckMenuItem::with_id(app, "pen", "Air pen on", true, false, None::<&str>)?;
-    let hint = MenuItem::with_id(app, "hint", "Pinch to draw · point for the laser · open palm to pause", false, None::<&str>)?;
+    let hint = MenuItem::with_id(app, "hint", "Pinch to draw · point for the laser · open palm to wipe", false, None::<&str>)?;
     let version = MenuItem::with_id(app, "version", format!("Version {}", app.package_info().version), false, None::<&str>)?;
     let setup = MenuItem::with_id(app, "setup", "Setup and calibration…", true, None::<&str>)?;
     let pill = MenuItem::with_id(app, "pill", "Show the pill", true, None::<&str>)?;

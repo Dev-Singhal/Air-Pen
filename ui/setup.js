@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const MODE_WORDS = { lost: 'No hand in view', ready: 'Hand found', drawing: 'Pinch: drawing', pointing: 'Pointing: laser', paused: 'Open palm: paused', off: 'Camera off' };
+const MODE_WORDS = { lost: 'No hand in view', ready: 'Hand found', drawing: 'Pinch: drawing', pointing: 'Pointing: laser', erasing: 'Open palm: duster', off: 'Camera off' };
 
 let step = 0, last = null, enabled = false;
 
@@ -46,13 +46,18 @@ function drawPictograms(now) {
     const H = { size: 0.36, aspect: 1, cy: 0.54 };
     if (pose === 'pinch') lm = makeHand({ ...H, pose: 'pinch', cx: 0.42, gap: 0.04 + 0.3 * (Math.sin(s * 2.4) + 1) / 2 });
     else if (pose === 'point') lm = makeHand({ ...H, pose: 'point', cx: 0.44 + 0.05 * Math.sin(s * 1.6) });
-    else if (pose === 'palm') lm = makeHand({ ...H, pose: 'palm', cx: 0.44 });
-    else { const t = (s % 1.6) / 1.6; lm = makeHand({ ...H, pose: 'palm', cx: 0.58 - 0.26 * Math.min(1, t * 1.6) }); }
+    else if (pose === 'wipe') lm = makeHand({ ...H, pose: 'palm', cx: 0.5 + 0.12 * Math.sin(s * 3.2) });
+    else lm = makeHand({ ...H, pose: 'fist', cx: 0.46 + 0.04 * Math.sin(s * 1.2), cy: 0.5 });
     const map = p => ({ x: (1 - p.x) * w, y: p.y * h });
     let pen = null;
     if (pose === 'pinch') { const a = map(lm[4]), b = map(lm[8]); pen = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
     if (pose === 'point') pen = map(lm[8]);
-    drawHand(ctx, lm, map, { pen, penColor: pose === 'point' ? '#ff4d5e' : '#ffd23f', color: pose === 'palm' ? 'rgba(243,241,234,0.6)' : '#f3f1ea' });
+    if (pose === 'wipe') { // the duster circle under the palm
+      const c = map(lm[9]);
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 5]);
+      ctx.beginPath(); ctx.arc(c.x, c.y + 8, w * 0.2, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    }
+    drawHand(ctx, lm, map, { pen, penColor: pose === 'point' ? '#ff4d5e' : '#ffd23f', color: pose === 'rest' ? 'rgba(243,241,234,0.6)' : '#f3f1ea' });
   }
 }
 
@@ -98,6 +103,18 @@ function paintSpeed(s) {
   $('speedTip').classList.toggle('warn', warn);
 }
 
+// ---- pen feel ----
+const FEEL_TIPS = {
+  responsive: 'Least delay. Lines follow your hand closely, with a little shake.',
+  balanced: 'A middle ground.',
+  steady: 'Smoothest lines, with a short delay behind your hand.',
+};
+function paintFeel(feel) {
+  for (const b of document.querySelectorAll('#feel button')) b.classList.toggle('on', b.dataset.feel === feel);
+  $('feelTip').textContent = FEEL_TIPS[feel] || '';
+}
+for (const b of document.querySelectorAll('#feel button')) b.onclick = () => { paintFeel(b.dataset.feel); toPill({ feel: b.dataset.feel }); };
+
 function setBadge(id, text, live) { const b = $(id); b.textContent = text; b.classList.toggle('live', !!live); }
 
 function loop(now) {
@@ -138,7 +155,7 @@ function paintKeys(labels = {}) {
   const rows = [
     ['Turn Air Pen on or off', labels.toggle], ['Undo the last stroke', labels.undo], ['Clear everything', labels.clear],
     ['Ink colours', labels['color:0'] ? labels['color:0'].replace(/1$/, '1 … 5') : ''], ['Fine or bold pen', labels.size],
-    ['Fading ink (strokes vanish after a few seconds)', labels.fade],
+    ['Glowing ink (red strokes that fade away)', labels.fade],
   ];
   if (labels.toggle) $('toggleKey').textContent = labels.toggle;
   $('keys').innerHTML = rows.filter(r => r[1]).map(([a, k]) => `<tr><td>${a}</td><td><kbd>${k}</kbd></td></tr>`).join('');
@@ -163,6 +180,7 @@ if (T) {
     const s = e.payload;
     enabled = s.enabled; paintCam();
     $('hide').checked = s.hideFromCapture;
+    paintFeel(s.feel || 'responsive');
     paintKeys(s.labels);
     if (s.onboarded) show(0);
   });
@@ -170,5 +188,6 @@ if (T) {
   toPill({ open: true, hello: true });
 }
 
+paintFeel('responsive');
 paintKeys({ toggle: 'Alt + P', undo: 'Ctrl + Alt + Z', clear: 'Ctrl + Alt + X', 'color:0': 'Ctrl + Alt + 1', size: 'Ctrl + Alt + T', fade: 'Ctrl + Alt + L' });
 show(0);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, pinchRatio, createEngine, mapToScreen, boxFromCorners, OneEuro, DEFAULTS } from '../ui/gestures.js';
+import { classify, pinchRatio, createEngine, mapToScreen, boxFromCorners, OneEuro, DEFAULTS, FEEL } from '../ui/gestures.js';
 import { makeHand, jitter } from '../ui/sim-hand.js';
 
 const A = 16 / 9;
@@ -87,22 +87,45 @@ test('losing the hand ends the stroke, but a one-frame dropout does not', () => 
   assert.ok(r.events.some(ev => ev.type === 'strokeEnd'));
 });
 
-test('open palm pauses; a quick swipe left undoes once, a slow one does not', () => {
+test('open palm becomes the duster, sized to the palm and following it', () => {
   const e = createEngine();
-  // Camera coords are mirrored: moving left on screen = camera x increasing.
   let r = run(e, repeat(4, () => makeHand({ pose: 'palm', cx: 0.4 })));
-  assert.equal(e.mode, 'paused');
-  r = run(e, repeat(8, i => makeHand({ pose: 'palm', cx: 0.4 + i * 0.045 })), r.t);
-  assert.equal(r.events.filter(ev => ev.type === 'undo').length, 1, 'fast swipe = one undo');
-  const e2 = createEngine();
-  const r2 = run(e2, repeat(40, i => makeHand({ pose: 'palm', cx: 0.4 + i * 0.008 })));
-  assert.equal(r2.events.filter(ev => ev.type === 'undo').length, 0, 'slow drift = no undo');
+  assert.equal(e.mode, 'erasing');
+  const er = r.out.at(-1).eraser;
+  assert.ok(er && er.r >= DEFAULTS.eraserMin && er.r <= DEFAULTS.eraserMax, `radius ${er?.r}`);
+  r = run(e, repeat(4, () => makeHand({ pose: 'palm', cx: 0.6 })), r.t);
+  assert.ok(r.out.at(-1).eraser.x < er.x, 'moving the hand right on camera moves the duster left (mirrored)');
+  assert.equal(r.events.length, 0, 'wiping never starts ink');
+  r = run(e, repeat(4, () => makeHand({ pose: 'fist', cx: 0.6 })), r.t);
+  assert.equal(r.out.at(-1).eraser, null, 'closing the hand puts the duster away');
 });
 
-test('pinching does not count as a palm swipe', () => {
-  const e = createEngine();
-  const r = run(e, repeat(10, i => makeHand({ pose: 'pinch', cx: 0.3 + i * 0.05 })));
-  assert.equal(r.events.filter(ev => ev.type === 'undo').length, 0);
+test('a bigger hand (closer to the camera) gets a bigger duster', () => {
+  const small = createEngine(), big = createEngine();
+  run(small, repeat(4, () => makeHand({ pose: 'palm', size: 0.08 })));
+  run(big, repeat(4, () => makeHand({ pose: 'palm', size: 0.16 })));
+  const rs = small.update(makeHand({ pose: 'palm', size: 0.08 }), 500, A).eraser.r;
+  const rb = big.update(makeHand({ pose: 'palm', size: 0.16 }), 500, A).eraser.r;
+  assert.ok(rb > rs * 1.5, `${rs} vs ${rb}`);
+});
+
+test('pen feel: responsive trails the hand much less than steady', () => {
+  const trail = feel => {
+    const e = createEngine({ feel }); let f, t = 0;
+    for (let i = 0; i < 20; i++, t += FRAME) f = e.update(makeHand({ pose: 'point', cx: 0.7 - i * 0.015, cy: 0.4 }), t, A);
+    return Math.abs(f.lead.x - f.x);
+  };
+  assert.ok(trail('responsive') < trail('steady') / 2, `${trail('responsive')} vs ${trail('steady')}`);
+});
+
+test('pen feel can change mid-stroke without breaking it', () => {
+  const e = createEngine({ feel: 'steady' });
+  let r = run(e, repeat(5, i => makeHand({ pose: 'pinch', cx: 0.4 + i * 0.01 })));
+  e.setFeel('responsive');
+  assert.equal(e.config.minCutoff, 3.0);
+  r = run(e, repeat(5, i => makeHand({ pose: 'pinch', cx: 0.45 + i * 0.01 })), r.t);
+  assert.equal(e.mode, 'drawing');
+  assert.ok(r.events.every(ev => ev.type === 'strokePoint'));
 });
 
 test('mapping: box corners reach screen corners, mirrored, clamped', () => {
@@ -121,13 +144,23 @@ test('calibration box rejects corners that are too close', () => {
   assert.deepEqual(boxFromCorners({ x: 0.7, y: 0.6 }, { x: 0.3, y: 0.2 }), { x0: 0.3, y0: 0.2, x1: 0.7, y1: 0.6 });
 });
 
-test('smoothing: a still hand with tracker jitter gives a much steadier pen', () => {
-  const f = new OneEuro(DEFAULTS.minCutoff, DEFAULTS.beta, DEFAULTS.dCutoff);
+test('smoothing (steady feel): a still hand with tracker jitter gives a much steadier pen', () => {
+  const f = new OneEuro(FEEL.steady.minCutoff, FEEL.steady.beta, DEFAULTS.dCutoff);
   let s = 7; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647 - 0.5; };
   const inp = [], out = [];
   for (let i = 0; i < 120; i++) { const v = 500 + rnd() * 12; inp.push(v); out.push(f.filter(v, i * FRAME)); }
   const sd = a => { const m = a.reduce((x, y) => x + y) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length); };
   assert.ok(sd(out.slice(30)) < sd(inp.slice(30)) / 3, `in ${sd(inp)} out ${sd(out.slice(30))}`);
+});
+
+test('responsive feel: still steadies a jittery still hand', () => {
+  const e = createEngine();
+  const xs = [];
+  for (let i = 0; i < 120; i++) xs.push(e.update(jitter(makeHand({ pose: 'pinch', cx: 0.5, cy: 0.4 }), 0.0025, i + 1), i * FRAME, A).x);
+  const raw = [];
+  for (let i = 0; i < 120; i++) raw.push(mapToScreen({ x: 1 - jitter(makeHand({ pose: 'pinch', cx: 0.5, cy: 0.4 }), 0.0025, i + 1)[5].x, y: 0 }, DEFAULTS.box).x);
+  const sd = a => { const s = a.slice(30), m = s.reduce((x, y) => x + y) / s.length; return Math.sqrt(s.reduce((x, y) => x + (y - m) ** 2, 0) / s.length); };
+  assert.ok(sd(xs) < sd(raw) / 2, `smoothed ${sd(xs)} raw ${sd(raw)}`);
 });
 
 test('smoothing still follows a fast move closely', () => {
