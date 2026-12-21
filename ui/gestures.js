@@ -12,11 +12,14 @@
 //   pointing index finger out: laser pointer
 //   drawing  thumb and index pinched: ink
 
-/** Pen feel presets: how much the pen is smoothed. Less smoothing = less lag, more shake. */
+/** Pen feel presets. Each pairs a One Euro filter (strong smoothing when the hand is still,
+ *  light when it moves) with a dead zone: the pen stays put until the hand moves farther
+ *  than `deadZone` (in screen widths; 0.0042 ≈ 8 px on a 1920 px screen), then follows it
+ *  like a pen on a short string. Tuned against realistic tracker jitter at 22 fps. */
 export const FEEL = {
-  responsive: { minCutoff: 3.0, beta: 0.04 },
-  balanced: { minCutoff: 1.8, beta: 0.02 },
-  steady: { minCutoff: 1.0, beta: 0.012 },
+  responsive: { minCutoff: 1.5, beta: 0.15, deadZone: 0.0026 },
+  balanced: { minCutoff: 1.2, beta: 0.12, deadZone: 0.0042 },
+  steady: { minCutoff: 0.8, beta: 0.08, deadZone: 0.0063 },
 };
 
 export const LM = {
@@ -39,10 +42,12 @@ export const DEFAULTS = {
   eraserScale: 0.85, // duster radius = this × your palm's width, as it maps onto the screen
   eraserMin: 0.025,  // duster radius limits, in screen widths
   eraserMax: 0.12,
-  // One Euro filter (smoothing), in units of 1/1000 of the screen. Default = 'responsive'.
-  minCutoff: 3.0,
-  beta: 0.04,
+  // One Euro filter (smoothing), in units of 1/1000 of the screen, plus the dead zone. Default = 'balanced'.
+  minCutoff: 1.2,
+  beta: 0.12,
   dCutoff: 1.0,
+  deadZone: 0.0042,
+  screenAspect: 16 / 9, // screen width / height, so the dead zone is round on screen
 };
 
 // ---- small vector helpers (aspect-corrected: x scaled by frame width/height) ----
@@ -81,12 +86,16 @@ export function classify(lm, aspect = 1) {
   return { pr, reach, palm, point, fingers: { index, middle, ring, pinky } };
 }
 
-/** Pen position in the camera frame: the index-finger knuckle, mirrored like a selfie.
- *  The knuckle moves with your hand but barely moves when the fingers pinch, point or open,
- *  so changing gesture never drags the pen (fingertips jump a few centimetres when you pinch). */
+const KNUCKLES = [LM.INDEX_MCP, LM.MIDDLE_MCP, 13, 17];
+
+/** Pen position in the camera frame: the middle of the four knuckles, mirrored like a selfie.
+ *  Knuckles move with your hand but barely move when the fingers pinch, point or open, so
+ *  changing gesture never drags the pen (fingertips jump a few centimetres when you pinch).
+ *  Averaging four of them halves the tracker's frame-to-frame jitter. */
 export function anchor(lm) {
-  const k = lm[LM.INDEX_MCP];
-  return { x: 1 - k.x, y: k.y };
+  let x = 0, y = 0;
+  for (const i of KNUCKLES) { x += lm[i].x; y += lm[i].y; }
+  return { x: 1 - x / KNUCKLES.length, y: y / KNUCKLES.length };
 }
 
 export function mapToScreen(p, box) {
@@ -146,6 +155,7 @@ export function createEngine(options = {}) {
   let mode = 'lost', pending = null, pendingCount = 0;
   let pinching = false, pinchCount = 0, pinchFrom = null; // where the pinch began, before it was confirmed
   let lastSeen = -Infinity, pos = { x: 0.5, y: 0.5 }, rawPos = { x: 0.5, y: 0.5 };
+  let held = null; // dead-zone ("pen on a string") position
   let stroke = null; // points [x, y, t]
   let eraser = null;
 
@@ -183,6 +193,7 @@ export function createEngine(options = {}) {
       if (!f) return;
       Object.assign(cfg, f);
       for (const filt of [fx, fy]) { filt.minCutoff = f.minCutoff; filt.beta = f.beta; }
+      held = null;
     },
     /** Feed one camera frame. `lm` is the 21 landmarks or null; `aspect` = frame width / height. */
     update(lm, tMs, aspect = 16 / 9) {
@@ -190,7 +201,7 @@ export function createEngine(options = {}) {
       if (!lm) {
         if (tMs - lastSeen > cfg.lostMs) {
           setMode('lost', events, tMs);
-          pinching = false; pinchCount = 0; fx.reset(); fy.reset();
+          pinching = false; pinchCount = 0; fx.reset(); fy.reset(); held = null;
         }
         return { mode, x: pos.x, y: pos.y, events };
       }
@@ -201,7 +212,15 @@ export function createEngine(options = {}) {
       const wantPinch = pinching ? c.pr < cfg.pinchOff : c.pr < cfg.pinchOn;
       const a = anchor(lm);
       rawPos = mapToScreen(a, cfg.box);
-      pos = { x: fx.filter(rawPos.x * 1000, tMs) / 1000, y: fy.filter(rawPos.y * 1000, tMs) / 1000 };
+      const smooth = { x: fx.filter(rawPos.x * 1000, tMs) / 1000, y: fy.filter(rawPos.y * 1000, tMs) / 1000 };
+      // Dead zone: the pen only moves once the hand has moved farther than deadZone, then trails
+      // it by that much. A still hand's leftover jitter stays inside it, so the pen rests still.
+      if (!held || !cfg.deadZone) held = smooth;
+      else {
+        const dx = smooth.x - held.x, dy = (smooth.y - held.y) / cfg.screenAspect, d = Math.hypot(dx, dy);
+        if (d > cfg.deadZone) { const k = (d - cfg.deadZone) / d; held = { x: held.x + (smooth.x - held.x) * k, y: held.y + (smooth.y - held.y) * k }; }
+      }
+      pos = held;
 
       if (wantPinch !== pinching) {
         if (pinchCount === 0 && wantPinch) pinchFrom = { ...pos };
@@ -226,9 +245,7 @@ export function createEngine(options = {}) {
       // The duster: centred on the palm, as wide as the palm (as it maps onto the screen).
       eraser = mode === 'erasing' ? palmEraser(lm, aspect, cfg) : null;
 
-      // lead: the newest unsmoothed position. The overlay draws the stroke's tip out to it,
-      // so the ink keeps up with your hand; the smoothed points replace it a frame later.
-      return { mode, x: pos.x, y: pos.y, lead: rawPos, eraser, raw: a, pinch: c.pr, events };
+      return { mode, x: pos.x, y: pos.y, eraser, raw: a, pinch: c.pr, events };
     },
   };
 }

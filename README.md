@@ -36,12 +36,11 @@ Three windows:
 
 Design choices worth knowing:
 
-- **Pen point = index-finger knuckle**, not the fingertip. Fingertips jump a few centimetres when you pinch, which put a hook at the start of every stroke. The knuckle moves with your hand but stays still when your fingers change shape.
+- **Pen point = the middle of your four knuckles**, not a fingertip. Fingertips jump a few centimetres when you pinch, which put a hook at the start of every stroke. Knuckles move with your hand but stay still when your fingers change shape, and averaging four of them halves the tracker's jitter.
 - **Pinch hysteresis**: a pinch starts below a thumb-index gap of 0.30 hand sizes and ends above 0.45, each held 2 frames, so ink never flickers on and off.
 - **A fist is never a pinch**: a curled index finger with the thumb resting on it also brings the tips together. Pinches need the index finger reaching out.
 - **Release trim**: opening your fingers drags the pen slightly. Points recorded after the fingers started opening are dropped, so strokes end where you meant.
-- **One Euro filter** smooths the pen: steady when you move slowly, responsive when you move fast. *Pen feel* in setup picks how much: Responsive (default, least delay), Balanced or Steady.
-- **The tip leads**: while drawing, the ink's tip reaches to the newest, unsmoothed hand position, so the line keeps up with your hand; the smoothed points replace it a frame later.
+- **Steady pen**: a One Euro filter (strong smoothing when your hand is still, light when it moves) plus a small dead zone: the pen doesn't move until your hand moves about 8 px' worth, then follows it like a pen on a short string. A still hand gives a still pen, so handwriting doesn't get blobs and kinks. *Pen feel* in setup picks the amount: Responsive, Balanced (default) or Steady.
 - **Duster**: an open palm erases inside a circle the width of your palm, sweeping between frames so fast wipes leave no gaps. Wiped strokes split into pieces with blunt ends. Each wipe is one undo step.
 - **Drawing area**: a comfortable box in front of you (set in calibration) maps to the whole screen, so small movements cover it without stretching.
 

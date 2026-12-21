@@ -105,9 +105,9 @@ function paintSpeed(s) {
 
 // ---- pen feel ----
 const FEEL_TIPS = {
-  responsive: 'Least delay. Lines follow your hand closely, with a little shake.',
-  balanced: 'A middle ground.',
-  steady: 'Smoothest lines, with a short delay behind your hand.',
+  responsive: 'Least delay. The pen may tremble a little when your hand is still.',
+  balanced: 'Recommended: the pen rests still, and follows quickly when you move.',
+  steady: 'Steadiest, for small handwriting. A touch more delay.',
 };
 function paintFeel(feel) {
   for (const b of document.querySelectorAll('#feel button')) b.classList.toggle('on', b.dataset.feel === feel);
@@ -180,7 +180,7 @@ if (T) {
     const s = e.payload;
     enabled = s.enabled; paintCam();
     $('hide').checked = s.hideFromCapture;
-    paintFeel(s.feel || 'responsive');
+    paintFeel(s.feel || 'balanced');
     paintKeys(s.labels);
     if (s.onboarded) show(0);
   });
@@ -188,6 +188,6 @@ if (T) {
   toPill({ open: true, hello: true });
 }
 
-paintFeel('responsive');
+paintFeel('balanced');
 paintKeys({ toggle: 'Alt + P', undo: 'Ctrl + Alt + Z', clear: 'Ctrl + Alt + X', 'color:0': 'Ctrl + Alt + 1', size: 'Ctrl + Alt + T', fade: 'Ctrl + Alt + L' });
 show(0);

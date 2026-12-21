@@ -10,15 +10,15 @@ const FINGERS = [ // [mcp, pip, dip, tip] indices and knuckle x offset (in hand 
 
 /**
  * pose: 'palm' | 'point' | 'pinch' | 'fist'
- * cx, cy: where the pen point (index knuckle) should be, in camera coords
+ * cx, cy: where the pen point (middle of the four knuckles) should be, in camera coords
  * size: hand size (wrist to knuckles), in frame heights
  * gap: thumb-index gap for 'pinch' (in hand sizes); lets tests sweep the pinch
  */
 export function makeHand({ pose = 'palm', cx = 0.5, cy = 0.4, size = 0.12, gap = 0.04, aspect = 16 / 9 } = {}) {
   const sx = size / aspect, sy = size; // keep the hand's shape in an aspect-corrected frame
   const lm = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }));
-  // Place the wrist so that the index knuckle (the pen point) lands on (cx, cy).
-  const wx = cx + 0.30 * sx, wy = cy + 0.9 * sy;
+  // Place the wrist so that the middle of the knuckle row (the pen point) lands on (cx, cy).
+  const wx = cx + 0.005 * sx, wy = cy + 0.9 * sy;
   const at = (i, ox, oy) => { lm[i] = { x: wx + ox * sx, y: wy + oy * sy, z: 0 }; };
   at(0, 0, 0);
   FINGERS.forEach(([[m, p, dd, t], ox], f) => {

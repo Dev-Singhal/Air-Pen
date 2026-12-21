@@ -16,13 +16,16 @@ const pill = $('pill');
 const KEY = 'airpen.settings.v1';
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
 const settings = {
-  color: 0, size: 0, fadeInk: false, feel: 'responsive', box: DEFAULTS.box, hideFromCapture: true, onboarded: false,
+  color: 0, size: 0, fadeInk: false, feel: 'balanced', box: DEFAULTS.box, hideFromCapture: true, onboarded: false,
   ...saved,
 };
+// v0.1.3 retuned the pen (four knuckles + dead zone): move everyone to the new default feel once.
+if ((settings.tuning || 0) < 2) { settings.feel = 'balanced'; settings.tuning = 2; }
 const save = () => localStorage.setItem(KEY, JSON.stringify(settings));
+save();
 
 let enabled = false;
-let engine = createEngine({ box: settings.box, feel: settings.feel });
+let engine = createEngine({ box: settings.box, feel: settings.feel, screenAspect: screen.width / screen.height });
 let tracker = new Tracker($('video'));
 let setupOpen = false;
 let calib = null; // { step: 1 | 2, first }
@@ -67,7 +70,7 @@ function onFrame(lm, t, aspect) {
     if (f.events.some(e => e.type === 'strokeStart') && f.raw) markCorner(f.raw);
   }
 
-  emitTo('overlay', 'airpen:pen', { mode: calib ? (f.mode === 'lost' ? 'lost' : 'ready') : f.mode, x: f.x, y: f.y, lead: calib ? null : f.lead, eraser: calib ? null : f.eraser, events });
+  emitTo('overlay', 'airpen:pen', { mode: calib ? (f.mode === 'lost' ? 'lost' : 'ready') : f.mode, x: f.x, y: f.y, eraser: calib ? null : f.eraser, events });
   if (setupOpen) emitTo('setup', 'airpen:hand', { lm, mode: f.mode, raw: f.raw || null, box: engine.config.box, calib: calib?.step || 0, fps: tracker.fps, camFps: tracker.camFps, detectMs: Math.round(tracker.detectMs), delegate: tracker.delegate });
 
   if (!calib && f.mode !== lastMode) { lastMode = f.mode; setStatus(f.mode); }
@@ -80,7 +83,7 @@ async function start() {
   await invoke('set_pen', { enabled: true });
   paintStyle();
   try {
-    engine = createEngine({ box: settings.box, feel: settings.feel });
+    engine = createEngine({ box: settings.box, feel: settings.feel, screenAspect: screen.width / screen.height });
     lastMode = null;
     await tracker.start(onFrame);
     // Turned off while the camera was still starting: don't leave it running.
@@ -151,7 +154,7 @@ async function simulate() {
   enabled = true;
   await invoke('set_pen', { enabled: true });
   paintStyle();
-  engine = createEngine({ box: settings.box, feel: settings.feel });
+  engine = createEngine({ box: settings.box, feel: settings.feel, screenAspect: screen.width / screen.height });
   lastMode = null;
   const b = settings.box, wait = ms => new Promise(r => setTimeout(r, ms));
   let t = performance.now(), seed = 1;

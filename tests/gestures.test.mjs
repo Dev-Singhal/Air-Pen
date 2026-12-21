@@ -113,7 +113,8 @@ test('pen feel: responsive trails the hand much less than steady', () => {
   const trail = feel => {
     const e = createEngine({ feel }); let f, t = 0;
     for (let i = 0; i < 20; i++, t += FRAME) f = e.update(makeHand({ pose: 'point', cx: 0.7 - i * 0.015, cy: 0.4 }), t, A);
-    return Math.abs(f.lead.x - f.x);
+    const target = mapToScreen({ x: 1 - (0.7 - 19 * 0.015), y: 0.4 }, DEFAULTS.box).x;
+    return Math.abs(target - f.x);
   };
   assert.ok(trail('responsive') < trail('steady') / 2, `${trail('responsive')} vs ${trail('steady')}`);
 });
@@ -122,7 +123,7 @@ test('pen feel can change mid-stroke without breaking it', () => {
   const e = createEngine({ feel: 'steady' });
   let r = run(e, repeat(5, i => makeHand({ pose: 'pinch', cx: 0.4 + i * 0.01 })));
   e.setFeel('responsive');
-  assert.equal(e.config.minCutoff, 3.0);
+  assert.equal(e.config.minCutoff, FEEL.responsive.minCutoff);
   r = run(e, repeat(5, i => makeHand({ pose: 'pinch', cx: 0.45 + i * 0.01 })), r.t);
   assert.equal(e.mode, 'drawing');
   assert.ok(r.events.every(ev => ev.type === 'strokePoint'));
@@ -144,13 +145,15 @@ test('calibration box rejects corners that are too close', () => {
   assert.deepEqual(boxFromCorners({ x: 0.7, y: 0.6 }, { x: 0.3, y: 0.2 }), { x0: 0.3, y0: 0.2, x1: 0.7, y1: 0.6 });
 });
 
-test('smoothing (steady feel): a still hand with tracker jitter gives a much steadier pen', () => {
-  const f = new OneEuro(FEEL.steady.minCutoff, FEEL.steady.beta, DEFAULTS.dCutoff);
-  let s = 7; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647 - 0.5; };
-  const inp = [], out = [];
-  for (let i = 0; i < 120; i++) { const v = 500 + rnd() * 12; inp.push(v); out.push(f.filter(v, i * FRAME)); }
-  const sd = a => { const m = a.reduce((x, y) => x + y) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length); };
-  assert.ok(sd(out.slice(30)) < sd(inp.slice(30)) / 3, `in ${sd(inp)} out ${sd(out.slice(30))}`);
+test('pen feel: under heavy jitter, steady trembles less than responsive', () => {
+  const swing = feel => {
+    let seed = 9; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
+    const e = createEngine({ feel }); const xs = [];
+    for (let i = 0; i < 90; i++) xs.push(e.update(makeHand({ pose: 'pinch' }).map(p => ({ x: p.x + gauss() * 0.004, y: p.y + gauss() * 0.004, z: 0 })), i * 45, A).x);
+    const s2 = xs.slice(25); return Math.max(...s2) - Math.min(...s2);
+  };
+  assert.ok(swing('steady') < swing('responsive'), `${swing('steady')} vs ${swing('responsive')}`);
 });
 
 test('responsive feel: still steadies a jittery still hand', () => {
@@ -178,11 +181,23 @@ test('real-world jitter does not create phantom strokes while pointing', () => {
   assert.ok(pinchRatio(makeHand({ pose: 'point' }), A) > DEFAULTS.pinchOff);
 });
 
-test('the lead point is the newest unsmoothed position, so the ink tip keeps up', () => {
+test('dead zone: a still hand with realistic jitter leaves the pen perfectly still', () => {
+  let seed = 5; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
+  const e = createEngine();
+  const xs = [];
+  for (let i = 0; i < 90; i++) {
+    const lm = makeHand({ pose: 'pinch', cx: 0.5, cy: 0.4 }).map(p => ({ x: p.x + gauss() * 0.002, y: p.y + gauss() * 0.002, z: 0 }));
+    xs.push(e.update(lm, i * 45, A).x * 1920);
+  }
+  const s = xs.slice(25);
+  assert.ok(Math.max(...s) - Math.min(...s) < 3, `pen swings ${(Math.max(...s) - Math.min(...s)).toFixed(1)} px`);
+});
+
+test('dead zone: the pen still follows real movement', () => {
   const e = createEngine();
   let f;
-  for (let i = 0; i < 20; i++) f = e.update(makeHand({ pose: 'pinch', cx: 0.7 - i * 0.012, cy: 0.4 }), i * FRAME, A);
-  const target = mapToScreen({ x: 1 - (0.7 - 19 * 0.012), y: 0.4 }, DEFAULTS.box);
-  assert.ok(Math.abs(f.lead.x - target.x) < 0.002, `lead ${f.lead.x} vs ${target.x}`);
-  assert.ok(Math.abs(f.x - target.x) > Math.abs(f.lead.x - target.x), 'smoothed point trails the lead');
+  for (let i = 0; i < 30; i++) f = e.update(makeHand({ pose: 'pinch', cx: 0.7 - i * 0.008, cy: 0.4 }), i * 45, A);
+  const target = mapToScreen({ x: 1 - (0.7 - 29 * 0.008), y: 0.4 }, DEFAULTS.box).x;
+  assert.ok(Math.abs(f.x - target) < 0.012, `behind by ${((target - f.x) * 1920).toFixed(0)} px`);
 });
