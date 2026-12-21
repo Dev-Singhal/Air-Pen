@@ -1,8 +1,8 @@
 [package]
-name = "airpen"
-version = "0.2.1"
+name = "air-cursor"
+version = "0.3.0"
 license = "MIT"
-description = "Air Pen — control your computer with hand gestures"
+description = "Air Cursor — control your computer with hand gestures"
 authors = ["Dev Singhal"]
 edition = "2021"
 

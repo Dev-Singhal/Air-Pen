@@ -38,13 +38,13 @@ let steering = false;      // whether we're currently moving the real cursor
 
 // ---- status ----
 const COPY = {
-  off: () => ['Air Pen is off', `${labels.toggle} to start`],
+  off: () => ['Air Cursor is off', `${labels.toggle} to start`],
   starting: () => ['Starting camera…', 'Runs on this computer'],
   lost: () => ['Show your hand', 'Hold it up to the camera'],
   ready: () => ['Ready', 'Point to move the cursor'],
-  pointing: () => ['Moving', 'Pinch to click'],
-  pressing: () => ['Pressing', 'Move to drag, open to let go'],
-  palm: () => ['Palm', 'Rest, then move ↑↓ to scroll, ← for back'],
+  pointing: () => ['Moving', 'Tap your thumb down to click'],
+  tapping: () => ['Clicking', 'Lift your thumb to click'],
+  palm: () => ['Palm', 'Rest, then ↑↓ scroll, ← → back / forward'],
   zooming: () => ['Zooming', 'Spread or close your hands'],
   scrolling: () => ['Scrolling', 'Close your hand to stop'],
 };
@@ -64,7 +64,7 @@ async function act(cmd, args) {
     await T.core.invoke(cmd, args);
   } catch (e) {
     const text = String(e || 'That didn\'t work');
-    emitTo('overlay', 'airpen:toast', { text, error: true });
+    emitTo('overlay', 'aircursor:toast', { text, error: true });
     invoke('ui_log', { msg: `${cmd}: ${text}` });
   }
 }
@@ -77,6 +77,7 @@ function perform(f) {
     if (ev.type === 'up') { buttonDown = false; act('nav_button', { down: false }); }
     if (ev.type === 'zoom') act('nav_zoom', { steps: ev.steps });
     if (ev.type === 'back') act('nav_back');
+    if (ev.type === 'forward') act('nav_forward');
     if (ev.type === 'scroll') act('nav_scroll', { delta: ev.delta });
   }
 }
@@ -92,15 +93,15 @@ function onFrame(hands, t, aspect) {
 
   if (calib) {
     // While calibrating, pinches mark corners and nothing acts on the computer.
-    const ps = f.events.find(e => e.type === 'pinchStart');
+    const ps = f.events.find(e => e.type === 'tapStart');
     if (ps?.raw) markCorner(ps.raw);
     letGo();
-    emitTo('overlay', 'airpen:frame', { mode: f.mode === 'lost' ? 'lost' : 'ready', x: f.x, y: f.y, events: [] });
+    emitTo('overlay', 'aircursor:frame', { mode: f.mode === 'lost' ? 'lost' : 'ready', x: f.x, y: f.y, events: [] });
   } else {
     perform(f);
-    emitTo('overlay', 'airpen:frame', { mode: f.mode, x: f.x, y: f.y, events: f.events, palm: f.palm, zoom: f.zoom });
+    emitTo('overlay', 'aircursor:frame', { mode: f.mode, x: f.x, y: f.y, events: f.events, palm: f.palm, zoom: f.zoom });
   }
-  if (setupOpen) emitTo('setup', 'airpen:hand', { hands, mode: f.mode, raw: f.raw || null, box: engine.config.box, calib: calib?.step || 0, fps: tracker.fps, camFps: tracker.camFps, detectMs: Math.round(tracker.detectMs), delegate: tracker.delegate });
+  if (setupOpen) emitTo('setup', 'aircursor:hand', { hands, mode: f.mode, raw: f.raw || null, box: engine.config.box, calib: calib?.step || 0, fps: tracker.fps, camFps: tracker.camFps, detectMs: Math.round(tracker.detectMs), delegate: tracker.delegate });
 
   const shown = f.mode === 'palm' && f.palm?.scrolling ? 'scrolling' : f.mode;
   if (!calib && shown !== lastMode) { lastMode = shown; setStatus(shown); }
@@ -134,7 +135,7 @@ async function stop() {
   calib = null;
   tracker.stop();
   letGo();
-  emitTo('overlay', 'airpen:frame', { mode: 'off', x: 0.5, y: 0.5, events: [] });
+  emitTo('overlay', 'aircursor:frame', { mode: 'off', x: 0.5, y: 0.5, events: [] });
   setStatus('off');
   setTimeout(() => { if (!enabled) invoke('set_pen', { enabled: false }); }, 250); // let the ring fade
 }
@@ -144,37 +145,37 @@ const toggle = () => (enabled ? stop() : start());
 // ---- calibration ----
 function startCalibration() {
   calib = { step: 1, first: null };
-  setStatus('calibrating', 'Calibrating', 'Pinch the top-left corner');
-  emitTo('setup', 'airpen:calib', { step: 1 });
+  setStatus('calibrating', 'Calibrating', 'Point, thumb-tap the top-left');
+  emitTo('setup', 'aircursor:calib', { step: 1 });
   if (!enabled) start();
 }
 
 function markCorner(raw) {
   if (calib.step === 1) {
     calib = { step: 2, first: raw };
-    setStatus('calibrating', 'Calibrating', 'Now pinch the bottom-right');
-    emitTo('setup', 'airpen:calib', { step: 2 });
+    setStatus('calibrating', 'Calibrating', 'Now thumb-tap the bottom-right');
+    emitTo('setup', 'aircursor:calib', { step: 2 });
     return;
   }
   const box = boxFromCorners(calib.first, raw);
   if (!box) {
     calib = { step: 1, first: null };
-    setStatus('calibrating', 'Too small, try again', 'Pinch the top-left corner');
-    emitTo('setup', 'airpen:calib', { step: 1, error: 'Those two points were too close. Spread them wider.' });
+    setStatus('calibrating', 'Too small, try again', 'Thumb-tap the top-left');
+    emitTo('setup', 'aircursor:calib', { step: 1, error: 'Those two points were too close. Spread them wider.' });
     return;
   }
   settings.box = box; save();
   engine.setBox(box);
   calib = null;
   lastMode = null;
-  emitTo('setup', 'airpen:calib', { step: 'done', box });
+  emitTo('setup', 'aircursor:calib', { step: 'done', box });
 }
 
 function resetCalibration() {
   settings.box = DEFAULTS.box; save();
   engine.setBox(DEFAULTS.box);
   calib = null;
-  emitTo('setup', 'airpen:calib', { step: 'done', box: DEFAULTS.box });
+  emitTo('setup', 'aircursor:calib', { step: 'done', box: DEFAULTS.box });
 }
 
 // ---- simulated hand (no camera): for testing builds ----
@@ -190,14 +191,17 @@ async function simulate() {
   const go = async (frames) => { for (const f of frames) { if (!enabled) return; onFrame(f, (t += 45), 16 / 9); await wait(45); } };
   const path = (x0, y0, x1, y1, pose, n = 12) => Array.from({ length: n + 1 }, (_, i) => [hand(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, pose)]);
   const hold = (x, y, pose, n) => Array.from({ length: n }, () => [hand(x, y, pose)]);
+  const gun = (x, y, n) => Array.from({ length: n }, () => [jitter(makeHand({ pose: 'point', thumb: 'up', cx: 1 - (b.x0 + x * (b.x1 - b.x0)), cy: b.y0 + y * (b.y1 - b.y0) }), 0.002, seed++)]);
   await go(path(0.5, 0.5, 0.3, 0.35, 'point', 14));              // move
-  await go([...hold(0.3, 0.35, 'pinch', 2), ...hold(0.3, 0.35, 'point', 4)]); // click
+  await go([...gun(0.3, 0.35, 4), ...hold(0.3, 0.35, 'point', 3), ...gun(0.3, 0.35, 4)]); // thumb tap = click
   await go(path(0.3, 0.35, 0.6, 0.5, 'point', 12));
   await go(hold(0.6, 0.5, 'palm', 8));                             // rest the palm: arms
   await go(path(0.6, 0.5, 0.6, 0.25, 'palm', 12));                 // move up: scrolls down
   await go(hold(0.6, 0.25, 'fist', 6));
   await go(hold(0.6, 0.5, 'palm', 8));
   await go(path(0.6, 0.5, 0.4, 0.5, 'palm', 5));                   // swipe left: back
+  await go(hold(0.4, 0.5, 'palm', 24));                            // cooldown, rest again
+  await go(path(0.4, 0.5, 0.6, 0.5, 'palm', 5));                   // swipe right: forward
   await go(hold(0.4, 0.5, 'fist', 6));
   const two = (d, n) => Array.from({ length: n }, (_, i) => [hand(0.5 - d(i), 0.5, 'pinch'), hand(0.5 + d(i), 0.5, 'pinch')]);
   await go(two(i => 0.1 + i * 0.012, 14));                         // zoom in
@@ -216,8 +220,8 @@ $('power').addEventListener('click', toggle);
 $('more').addEventListener('click', () => invoke('open_setup'));
 
 if (T) {
-  T.event.listen('airpen:cmd', e => command(e.payload));
-  T.event.listen('airpen:setup', e => {
+  T.event.listen('aircursor:cmd', e => command(e.payload));
+  T.event.listen('aircursor:setup', e => {
     const m = e.payload || {};
     if (m.open !== undefined) setupOpen = m.open;
     if (m.calibrate === 'start') startCalibration();
@@ -228,7 +232,7 @@ if (T) {
     if (m.hideFromCapture !== undefined) { settings.hideFromCapture = m.hideFromCapture; save(); invoke('set_hidden_from_capture', { hidden: m.hideFromCapture }); }
     if (m.onboarded) { settings.onboarded = true; save(); }
     if (m.feel) { settings.feel = m.feel; save(); engine.setFeel(m.feel); }
-    if (m.hello) emitTo('setup', 'airpen:settings', { ...settings, enabled, labels });
+    if (m.hello) emitTo('setup', 'aircursor:settings', { ...settings, enabled, labels });
   });
   invoke('hotkey_labels').then(list => {
     if (Array.isArray(list)) for (const [name, label] of list) labels[name] = label;
@@ -240,4 +244,4 @@ if (T) {
 
 window.addEventListener('beforeunload', letGo);
 setStatus('off');
-window.airpen = { command, start, stop, settings }; // for debugging
+window.aircursor = { command, start, stop, settings }; // for debugging

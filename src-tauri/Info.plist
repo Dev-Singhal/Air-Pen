@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSCameraUsageDescription</key>
-  <string>Air Pen watches your hand to let you draw on screen. Video is processed on this Mac and never saved or sent anywhere.</string>
+  <string>Air Cursor watches your hand to let you draw on screen. Video is processed on this Mac and never saved or sent anywhere.</string>
 </dict>
 </plist>

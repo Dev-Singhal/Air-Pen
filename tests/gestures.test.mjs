@@ -12,7 +12,7 @@ function run(engine, frames, t0 = 0) {
   return { out, t, events: out.flatMap(o => o.events), last: out[out.length - 1] };
 }
 const repeat = (n, f) => Array.from({ length: n }, (_, i) => f(i));
-const types = r => r.events.map(e => e.type).filter(t => t !== 'pinchStart');
+const types = r => r.events.map(e => e.type).filter(t => t !== 'tapStart');
 const H = (pose, cx = 0.5, cy = 0.4, extra = {}) => makeHand({ pose, cx, cy, ...extra });
 let gseed = 5;
 const grnd = () => { gseed = (gseed * 16807) % 2147483647; return gseed / 2147483647; };
@@ -37,52 +37,80 @@ test('pointing moves the cursor; a relaxed hand leaves it where it is', () => {
   assert.ok(!r.last.move, 'cursor stays put with a relaxed hand');
 });
 
-test('a quick pinch is one click', () => {
+const G = (cx = 0.5, cy = 0.4) => makeHand({ pose: 'point', thumb: 'up', cx, cy });   // finger gun
+const P = (cx = 0.5, cy = 0.4) => makeHand({ pose: 'point', thumb: 'down', cx, cy }); // thumb pressed / tucked
+
+test('thumb tap = one click: thumb up, down, up', () => {
   const e = createEngine();
-  let r = run(e, repeat(4, () => H('point')));
-  r = run(e, [...repeat(2, () => H('pinch')), ...repeat(4, () => H('point'))], r.t);
+  let r = run(e, repeat(5, () => G()));
+  r = run(e, [...repeat(3, () => P()), ...repeat(3, () => G())], r.t);
   assert.deepEqual(types(r), ['down', 'up']);
 });
 
-test('pinch and hold presses the button; moving drags; letting go releases', () => {
+test('the cursor holds still while the thumb is down, so the click lands where you aimed', () => {
   const e = createEngine();
-  let r = run(e, repeat(4, () => H('point', 0.5)));
-  r = run(e, repeat(6, () => H('pinch', 0.5)), r.t);
-  assert.deepEqual(types(r), ['down'], 'button down after a short hold');
-  r = run(e, repeat(10, i => H('pinch', 0.5 - i * 0.02)), r.t);
-  assert.ok(r.last.move, 'dragging moves the cursor');
-  assert.equal(types(r).length, 0);
-  r = run(e, repeat(4, () => H('point', 0.3)), r.t);
-  assert.deepEqual(types(r), ['up']);
-});
-
-test('the cursor freezes at the pinch point so a click lands where you aimed', () => {
-  const e = createEngine();
-  let r = run(e, repeat(6, () => H('point', 0.5)));
+  let r = run(e, repeat(8, () => G(0.5)));
   const aim = { x: r.last.x, y: r.last.y };
-  // Pinching nudges the hand a little.
-  r = run(e, [H('pinch', 0.5), H('pinch', 0.503), H('pinch', 0.505)], r.t);
-  const p = r.out[2];
-  assert.ok(Math.abs(p.x - aim.x) < 0.003 && Math.abs(p.y - aim.y) < 0.003, `moved ${((p.x - aim.x) * 1920).toFixed(1)} px`);
+  r = run(e, [P(0.5), P(0.51), P(0.52)], r.t); // tapping nudges the hand
+  assert.equal(e.mode, 'tapping');
+  for (const o of r.out) assert.ok(Math.abs(o.x - aim.x) < 1e-9 && !o.move, 'held still');
 });
 
-test('pinch hysteresis: a half-open pinch does not release, one stray frame is ignored', () => {
+test('pointing with the thumb tucked in never clicks', () => {
   const e = createEngine();
-  let r = run(e, repeat(5, () => H('pinch', 0.5, 0.4, { gap: 0.05 })));
-  const mid = (DEFAULTS.pinchOn + DEFAULTS.pinchOff) / 2 * 0.9;
-  r = run(e, [...repeat(4, () => H('pinch', 0.5, 0.4, { gap: mid })), H('palm'), H('pinch')], r.t);
-  assert.ok(r.out.every(o => o.mode === 'pressing'));
+  const r = run(e, repeat(40, i => P(0.5 + i * 0.004)));
+  assert.equal(types(r).length, 0);
+  assert.equal(e.mode, 'pointing');
+  assert.ok(r.last.move, 'and the cursor still moves');
+});
+
+test('a thumb held down for long is resting, not clicking', () => {
+  const e = createEngine();
+  let r = run(e, repeat(5, () => G()));
+  r = run(e, [...repeat(20, () => P()), ...repeat(3, () => G())], r.t); // ~0.9 s down
+  assert.equal(types(r).length, 0);
+  r = run(e, [...repeat(3, () => P()), ...repeat(3, () => G())], r.t);   // a proper tap afterwards still works
+  assert.deepEqual(types(r), ['down', 'up']);
+});
+
+test('two taps = two clicks (double-click)', () => {
+  const e = createEngine();
+  let r = run(e, repeat(5, () => G()));
+  r = run(e, [...repeat(2, () => P()), ...repeat(2, () => G()), ...repeat(2, () => P()), ...repeat(2, () => G())], r.t);
+  assert.deepEqual(types(r), ['down', 'up', 'down', 'up']);
+});
+
+test('losing the hand or relaxing it mid-tap cancels the click', () => {
+  const e = createEngine();
+  let r = run(e, repeat(5, () => G()));
+  r = run(e, [...repeat(2, () => P()), ...repeat(10, () => null), ...repeat(4, () => G())], r.t);
+  assert.equal(types(r).length, 0, 'lost');
+  r = run(e, [...repeat(4, () => G()), ...repeat(2, () => P()), ...repeat(5, () => H('fist')), ...repeat(5, () => G())], r.t);
+  assert.equal(types(r).length, 0, 'relaxed');
+});
+
+test('opening the hand from a tucked-thumb point never clicks (the thumb lifts as the palm opens)', () => {
+  const e = createEngine();
+  let r = run(e, [...repeat(5, () => G()), ...repeat(4, () => P())]);   // thumb up, then tucked while pointing
+  r = run(e, repeat(8, () => H('palm')), r.t);                          // open the hand
+  assert.equal(types(r).length, 0, 'palm');
+  const e2 = createEngine();
+  let r2 = run(e2, [...repeat(5, () => G()), ...repeat(3, () => P())]);
+  r2 = run(e2, [...repeat(6, () => H('fist')), ...repeat(6, () => G())], r2.t); // close, then back to pointing
+  assert.equal(types(r2).length, 0, 'fist then point');
+});
+
+test('a single-hand pinch no longer clicks', () => {
+  const e = createEngine();
+  const r = run(e, [...repeat(4, () => G()), ...repeat(4, () => H('pinch')), ...repeat(4, () => G())]);
   assert.equal(types(r).length, 0);
 });
 
-test('losing the hand mid-drag releases the button; a short dropout does not', () => {
+test('tapStart carries the raw hand position (used by calibration)', () => {
   const e = createEngine();
-  let r = run(e, repeat(5, () => H('pinch')));
-  r = run(e, [null, H('pinch')], r.t);
-  assert.equal(types(r).length, 0, 'one missing frame changes nothing');
-  r = run(e, repeat(8, () => null), r.t);
-  assert.deepEqual(types(r), ['up']);
-  assert.equal(e.mode, 'lost');
+  const r = run(e, [...repeat(4, () => G()), P()]);
+  const ts = r.events.find(ev => ev.type === 'tapStart');
+  assert.ok(ts && ts.raw && ts.raw.x > 0 && ts.raw.x < 1);
 });
 
 const scrolled = r => r.events.filter(e => e.type === 'scroll').reduce((n, e) => n + e.delta, 0);
@@ -131,16 +159,19 @@ test('swipe left (after a rest) still goes back, and does not scroll', () => {
   assert.deepEqual(types(r), ['back']);
 });
 
-test('once scrolling, sideways drift never triggers back; a right swipe does nothing', () => {
+test('swipe right (after a rest) goes forward', () => {
+  const e = createEngine();
+  let r = run(e, repeat(8, () => H('palm', 0.5, 0.45)));
+  r = run(e, repeat(6, i => H('palm', 0.5 - (i + 1) * 0.05, 0.45)), r.t); // camera is mirrored
+  assert.deepEqual(types(r), ['forward']);
+});
+
+test('once scrolling, sideways drift never triggers back or forward', () => {
   const e = createEngine();
   let r = run(e, repeat(8, () => H('palm', 0.5, 0.5)));
   r = run(e, repeat(6, i => H('palm', 0.5, 0.5 - (i + 1) * 0.015)), r.t);
   r = run(e, repeat(6, i => H('palm', 0.5 + (i + 1) * 0.05, 0.41)), r.t);
-  assert.ok(!types(r).includes('back'));
-  const e2 = createEngine();
-  let r2 = run(e2, repeat(8, () => H('palm', 0.4, 0.45)));
-  r2 = run(e2, repeat(6, i => H('palm', 0.4 - (i + 1) * 0.05, 0.45)), r2.t);
-  assert.ok(!types(r2).includes('back'));
+  assert.ok(!types(r).includes('back') && !types(r).includes('forward'));
 });
 
 test('pointing while moving fast never counts as a swipe', () => {
@@ -163,22 +194,12 @@ test('two-hand zoom: pinch with both hands, apart = zoom in, together = zoom out
   assert.ok(r.last.zoom && r.last.zoom.a && r.last.zoom.b, 'zoom positions for the overlay');
 });
 
-test('after zooming, a hand still pinching must let go before it can click', () => {
+test('zooming never clicks, and a tap works right after', () => {
   const e = createEngine();
-  let r = run(e, repeat(4, () => [H('pinch', 0.4), H('pinch', 0.6)]));
-  r = run(e, repeat(6, () => [H('pinch', 0.4), H('point', 0.6)]), r.t);
-  assert.ok(!types(r).includes('down'), 'no click from the leftover pinch');
-  r = run(e, [...repeat(3, () => H('point', 0.4)), ...repeat(2, () => H('pinch', 0.4)), ...repeat(3, () => H('point', 0.4))], r.t);
-  assert.deepEqual(types(r), ['down', 'up'], 'clicks again once released');
-});
-
-test('a second hand pinching mid-drag switches to zoom and releases the button', () => {
-  const e = createEngine();
-  let r = run(e, repeat(5, () => H('pinch', 0.4)));
-  assert.deepEqual(types(r), ['down']);
-  r = run(e, repeat(4, () => [H('pinch', 0.4), H('pinch', 0.65)]), r.t);
-  assert.equal(e.mode, 'zooming');
-  assert.deepEqual(types(r).filter(t => t !== 'zoom'), ['up']);
+  let r = run(e, repeat(6, i => [H('pinch', 0.4 - i * 0.02), H('pinch', 0.6 + i * 0.02)]));
+  assert.ok(!types(r).includes('down'));
+  r = run(e, [...repeat(4, () => G(0.4)), ...repeat(2, () => P(0.4)), ...repeat(3, () => G(0.4))], r.t);
+  assert.deepEqual(types(r), ['down', 'up']);
 });
 
 test('with two hands, the pointing one drives the cursor', () => {
@@ -214,11 +235,4 @@ test('mapping and calibration box', () => {
   assert.equal(boxFromCorners({ x: 0.4, y: 0.4 }, { x: 0.45, y: 0.6 }), null);
   assert.deepEqual(boxFromCorners({ x: 0.7, y: 0.6 }, { x: 0.3, y: 0.2 }), { x0: 0.3, y0: 0.2, x1: 0.7, y1: 0.6 });
   assert.ok(pinchRatio(H('point'), A) > DEFAULTS.pinchOff);
-});
-
-test('pinchStart carries the raw hand position (used by calibration)', () => {
-  const e = createEngine();
-  const r = run(e, repeat(4, () => H('pinch', 0.5)));
-  const ps = r.events.find(ev => ev.type === 'pinchStart');
-  assert.ok(ps && ps.raw && ps.raw.x > 0 && ps.raw.x < 1);
 });

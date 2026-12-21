@@ -1,7 +1,7 @@
 // Hide the console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! Air Pen: control your computer with hand gestures.
+//! Air Cursor: control your computer with hand gestures.
 //! Point to move the cursor, pinch to click, open palm to scroll (swipe left for back),
 //! two-hand pinch to zoom.
 //!
@@ -85,7 +85,7 @@ fn set_pen(app: AppHandle, enabled: bool) -> Result<(), String> {
     if let Some(item) = app.state::<AppState>().pen_item.lock().unwrap().as_ref() {
         let _ = item.set_checked(enabled);
     }
-    let _ = app.emit("airpen:pen-state", enabled);
+    let _ = app.emit("aircursor:pen-state", enabled);
     Ok(())
 }
 
@@ -162,6 +162,11 @@ fn nav_back() -> Result<(), String> {
 }
 
 #[tauri::command]
+fn nav_forward() -> Result<(), String> {
+    input::forward()
+}
+
+#[tauri::command]
 fn nav_scroll(delta: i32) -> Result<(), String> {
     input::scroll(delta)
 }
@@ -200,21 +205,21 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let version = MenuItem::with_id(app, "version", format!("Version {}", app.package_info().version), false, None::<&str>)?;
     let setup = MenuItem::with_id(app, "setup", "Setup and calibration…", true, None::<&str>)?;
     let pill = MenuItem::with_id(app, "pill", "Show the pill", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Air Pen", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Air Cursor", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[&pen, &hint, &PredefinedMenuItem::separator(app)?, &setup, &pill, &PredefinedMenuItem::separator(app)?, &version, &quit],
     )?;
     *app.state::<AppState>().pen_item.lock().unwrap() = Some(pen);
-    let tooltip = format!("Air Pen {}", app.package_info().version);
-    let mut tray = TrayIconBuilder::with_id("airpen").tooltip(&tooltip).menu(&menu).show_menu_on_left_click(true);
+    let tooltip = format!("Air Cursor {}", app.package_info().version);
+    let mut tray = TrayIconBuilder::with_id("aircursor").tooltip(&tooltip).menu(&menu).show_menu_on_left_click(true);
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
     tray.on_menu_event(|app, event| match event.id.as_ref() {
         // The pill owns the pen state; it answers by calling set_pen.
         "pen" => {
-            let _ = app.emit_to("pill", "airpen:cmd", "toggle");
+            let _ = app.emit_to("pill", "aircursor:cmd", "toggle");
         }
         "setup" => open_setup(app.clone()),
         "pill" => {
@@ -233,7 +238,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 fn build_windows(app: &AppHandle) -> tauri::Result<()> {
     // Overlay first, so the pill sits above it.
     let overlay = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("overlay.html".into()))
-        .title("Air Pen feedback")
+        .title("Air Cursor feedback")
         .transparent(true)
         .decorations(false)
         .shadow(false)
@@ -254,7 +259,7 @@ fn build_windows(app: &AppHandle) -> tauri::Result<()> {
     let _ = &overlay;
 
     let pill = WebviewWindowBuilder::new(app, "pill", WebviewUrl::App("index.html".into()))
-        .title("Air Pen")
+        .title("Air Cursor")
         .inner_size(340.0, 64.0)
         .transparent(true)
         .decorations(false)
@@ -270,7 +275,7 @@ fn build_windows(app: &AppHandle) -> tauri::Result<()> {
     place_pill(app, &pill);
 
     WebviewWindowBuilder::new(app, "setup", WebviewUrl::App("setup.html".into()))
-        .title("Air Pen setup")
+        .title("Air Cursor setup")
         .inner_size(560.0, 660.0)
         .min_inner_size(480.0, 560.0)
         .center()
@@ -303,13 +308,13 @@ fn main() {
                         .find(|(sc, _)| sc == shortcut)
                         .map(|(_, c)| *c);
                     if let Some(cmd) = cmd {
-                        let _ = app.emit_to("pill", "airpen:cmd", cmd);
+                        let _ = app.emit_to("pill", "aircursor:cmd", cmd);
                     }
                 })
                 .build(),
         )
         .on_window_event(|window, event| {
-            // Closing the setup window only hides it; Air Pen keeps running in the tray.
+            // Closing the setup window only hides it; Air Cursor keeps running in the tray.
             if window.label() == "setup" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
@@ -334,6 +339,7 @@ fn main() {
             nav_button,
             nav_zoom,
             nav_back,
+            nav_forward,
             nav_scroll,
             quit
         ])
@@ -349,11 +355,11 @@ fn main() {
                 let h = handle.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_secs(4));
-                    let _ = h.emit_to("pill", "airpen:cmd", "sim");
+                    let _ = h.emit_to("pill", "aircursor:cmd", "sim");
                 });
             }
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running Air Pen");
+        .expect("error while running Air Cursor");
 }

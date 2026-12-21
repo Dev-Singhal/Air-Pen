@@ -9,7 +9,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const LOOK = {
   ready:    { r: 10, alpha: 0.55, fill: 0, palm: 0 },
   pointing: { r: 13, alpha: 1, fill: 0, palm: 0 },
-  pressing: { r: 8, alpha: 1, fill: 1, palm: 0 },
+  tapping:  { r: 8, alpha: 1, fill: 1, palm: 0 },
   palm:     { r: 24, alpha: 0.9, fill: 0, palm: 1 },
   zooming:  { r: 6, alpha: 0, fill: 0, palm: 0 },
   lost:     { r: 18, alpha: 0, fill: 0, palm: 0 },
@@ -18,6 +18,7 @@ const LOOK = {
 
 const TOASTS = {
   back: { glyph: 'left', text: 'Back' },
+  forward: { glyph: 'right', text: 'Forward' },
 };
 
 export class Feedback {
@@ -52,7 +53,7 @@ export class Feedback {
   update(frame, now = performance.now()) {
     this.state = { mode: frame.mode, x: frame.x, y: frame.y, palm: frame.palm, zoom: frame.zoom };
     for (const ev of frame.events || []) {
-      if (ev.type === 'down') this.ripples.push({ x: frame.x, y: frame.y, t: now });
+      if (ev.type === 'down') this.ripples.push({ x: frame.x, y: frame.y, t: now }); // a click
       if (TOASTS[ev.type]) this.toast({ ...TOASTS[ev.type] }, now);
       if (ev.type === 'zoom') this.zoomPulse.push({ t: now, dir: Math.sign(ev.steps) });
       if (ev.type === 'scroll') { this.scrollFlow += ev.delta / 40; this.scrollDir = Math.sign(ev.delta); }
@@ -104,7 +105,7 @@ export class Feedback {
       ctx.fillStyle = ACCENT;
       ctx.beginPath(); ctx.arc(x, y, Math.max(2, g.r - 1), 0, Math.PI * 2); ctx.fill();
     }
-    // Open palm: chevrons show what it can do (up/down = scroll, left = back).
+    // Open palm: chevrons show what it can do (up/down = scroll, left = back, right = forward).
     // They light up once the palm is still (armed).
     if (g.palm > 0.05 && g.scroll < 0.95) {
       ctx.globalAlpha = g.alpha * g.palm * (0.35 + 0.65 * g.armed) * (1 - g.scroll);
@@ -113,6 +114,7 @@ export class Feedback {
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       const d = g.r + 14 + 3 * Math.sin(now / 260) * g.armed;
       chevron(ctx, x - d, y, 'left', 7);
+      chevron(ctx, x + d, y, 'right', 7);
       chevron(ctx, x, y + d, 'down', 7);
       chevron(ctx, x, y - d, 'up', 7);
     }
@@ -212,6 +214,7 @@ function easeOut(t) { return 1 - (1 - t) ** 3; }
 function chevron(ctx, x, y, dir, s) {
   const pts = {
     left: [[x + s * 0.5, y - s], [x - s * 0.5, y], [x + s * 0.5, y + s]],
+    right: [[x - s * 0.5, y - s], [x + s * 0.5, y], [x - s * 0.5, y + s]],
     down: [[x - s, y - s * 0.5], [x, y + s * 0.5], [x + s, y - s * 0.5]],
     up: [[x - s, y + s * 0.5], [x, y - s * 0.5], [x + s, y + s * 0.5]],
   }[dir];

@@ -1,4 +1,4 @@
-name: Build Air Pen
+name: Build Air Cursor
 
 on:
   push:
@@ -46,12 +46,12 @@ jobs:
           if (-not (Get-Command cargo-tauri -ErrorAction SilentlyContinue)) {
             cargo install tauri-cli --version "^2.13" --locked
           }
-      - name: Build Air Pen
+      - name: Build Air Cursor
         working-directory: src-tauri
         run: cargo tauri build --bundles nsis
       - uses: actions/upload-artifact@v4
         with:
-          name: AirPen-Windows-installer
+          name: AirCursor-Windows-installer
           path: src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
 
@@ -75,18 +75,18 @@ jobs:
           cache-bin: true
       - name: Install Tauri CLI
         run: command -v cargo-tauri || cargo install tauri-cli --version "^2.13" --locked
-      - name: Build Air Pen
+      - name: Build Air Cursor
         working-directory: src-tauri
         run: cargo tauri build --bundles app,dmg
       - uses: actions/upload-artifact@v4
         with:
-          name: AirPen-Mac
+          name: AirCursor-Mac
           path: src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
   # Tagged versions (e.g. v0.1.0) publish a release with fixed file names:
-  #   .../releases/latest/download/AirPen-Setup.exe
-  #   .../releases/latest/download/AirPen-Mac.dmg
+  #   .../releases/latest/download/AirCursor-Setup.exe
+  #   .../releases/latest/download/AirCursor-Mac.dmg
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [windows, mac]
@@ -98,8 +98,8 @@ jobs:
       - name: Give the files fixed names
         run: |
           mkdir out
-          cp "$(find dl/AirPen-Windows-installer -name '*.exe' | head -1)" out/AirPen-Setup.exe
-          cp "$(find dl/AirPen-Mac -name '*.dmg' | head -1)" out/AirPen-Mac.dmg
+          cp "$(find dl/AirCursor-Windows-installer -name '*.exe' | head -1)" out/AirCursor-Setup.exe
+          cp "$(find dl/AirCursor-Mac -name '*.dmg' | head -1)" out/AirCursor-Mac.dmg
           ls -la out
       - uses: softprops/action-gh-release@v2
         with:

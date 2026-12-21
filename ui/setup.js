@@ -3,13 +3,13 @@
 import { makeHand } from './sim-hand.js';
 
 const T = window.__TAURI__;
-const toPill = (msg) => T ? T.event.emitTo('pill', 'airpen:setup', msg).catch(() => {}) : undefined;
+const toPill = (msg) => T ? T.event.emitTo('pill', 'aircursor:setup', msg).catch(() => {}) : undefined;
 const invoke = (cmd, args) => T ? T.core.invoke(cmd, args).catch(() => {}) : Promise.resolve();
 const $ = id => document.getElementById(id);
 
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const MODE_WORDS = { lost: 'No hand in view', ready: 'Hand found: relaxed', pointing: 'Pointing: moving the cursor', pressing: 'Pinch: pressing', palm: 'Open palm: scroll or swipe back', zooming: 'Both hands: zooming', off: 'Camera off' };
+const MODE_WORDS = { lost: 'No hand in view', ready: 'Hand found: relaxed', pointing: 'Pointing: moving the cursor', tapping: 'Thumb down: lift to click', palm: 'Open palm: scroll or swipe', zooming: 'Both hands: zooming', off: 'Camera off' };
 
 let step = 0, last = null, enabled = false;
 
@@ -45,8 +45,8 @@ function drawPictograms(now) {
     let lm, cx = 0.5;
     const H = { size: 0.36, aspect: 1, cy: 0.54 };
     const extra = [];
-    if (pose === 'pinch') lm = makeHand({ ...H, pose: 'pinch', cx: 0.42, gap: 0.04 + 0.3 * (Math.sin(s * 2.4) + 1) / 2 });
-    else if (pose === 'point') lm = makeHand({ ...H, pose: 'point', cx: 0.46 + 0.07 * Math.sin(s * 1.6) });
+    if (pose === 'tap') lm = makeHand({ ...H, pose: 'point', cx: 0.5, thumb: (s % 1.4) < 0.35 ? 'down' : 'up' });
+    else if (pose === 'point') lm = makeHand({ ...H, pose: 'point', thumb: 'up', cx: 0.5 + 0.07 * Math.sin(s * 1.6) });
     else if (pose === 'swipe') { // rest, then move up and down (scrolling)
       const k = (s % 2.4) / 2.4, y = k < 0.3 ? 0.54 : 0.54 - 0.16 * Math.sin((k - 0.3) / 0.7 * Math.PI * 2);
       lm = makeHand({ ...H, pose: 'palm', cx: 0.5, cy: y });
@@ -56,8 +56,9 @@ function drawPictograms(now) {
     }
     const map = p => ({ x: (1 - p.x) * w, y: p.y * h });
     let pen = null;
-    if (pose === 'pinch' || pose === 'zoom') { const a = map(lm[4]), b = map(lm[8]); pen = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+    if (pose === 'zoom') { const a = map(lm[4]), b = map(lm[8]); pen = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
     if (pose === 'point') pen = map(lm[8]);
+    if (pose === 'tap') pen = map(lm[4]); // highlight the thumb
     for (const other of extra) {
       const a = map(other[4]), b = map(other[8]);
       drawHand(ctx, other, map, { pen: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } });
@@ -161,20 +162,20 @@ function paintKeys(labels = {}) {
 
 if (T) {
   T.app?.getVersion?.().then(v => { $('ver').textContent = v; }).catch(() => {});
-  T.event.listen('airpen:hand', e => {
+  T.event.listen('aircursor:hand', e => {
     last = e.payload;
     setBadge('liveMode', MODE_WORDS[last.mode] || last.mode, last.mode !== 'lost');
     paintSpeed(last);
   });
-  T.event.listen('airpen:pen-state', e => { enabled = !!e.payload; paintCam(); });
-  T.event.listen('airpen:calib', e => {
+  T.event.listen('aircursor:pen-state', e => { enabled = !!e.payload; paintCam(); });
+  T.event.listen('aircursor:calib', e => {
     const m = e.payload;
     if (m.error) $('calibErr').textContent = m.error;
-    if (m.step === 1) setBadge('calibMsg', 'Pinch at the top-left corner of your drawing area', true);
-    if (m.step === 2) setBadge('calibMsg', 'Now pinch at the bottom-right corner', true);
+    if (m.step === 1) setBadge('calibMsg', 'Point at the top-left corner of your area and tap your thumb', true);
+    if (m.step === 2) setBadge('calibMsg', 'Now point at the bottom-right corner and tap', true);
     if (m.step === 'done') { last = last ? { ...last, box: m.box } : last; setBadge('calibMsg', 'Saved. Your area is shown in yellow', true); }
   });
-  T.event.listen('airpen:settings', e => {
+  T.event.listen('aircursor:settings', e => {
     const s = e.payload;
     enabled = s.enabled; paintCam();
     $('hide').checked = s.hideFromCapture;

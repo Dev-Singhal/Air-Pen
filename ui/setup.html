@@ -2,27 +2,27 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Air Pen setup</title>
+<title>Air Cursor setup</title>
 <link rel="stylesheet" href="setup.css">
 </head>
 <body>
 <main>
   <header>
-    <div class="brand"><span class="dot"></span>Air Pen <span class="ver" id="ver"></span></div>
+    <div class="brand"><span class="dot"></span>Air Cursor <span class="ver" id="ver"></span></div>
     <ol class="steps" id="steps"><li></li><li></li><li></li><li></li></ol>
   </header>
 
   <!-- 1. Gestures -->
   <section data-step="0">
     <h1>Control your computer with your hand</h1>
-    <p class="lead">Air Pen watches your hands through the webcam and turns them into a mouse. Everything runs on this computer: no video is saved or sent anywhere.</p>
+    <p class="lead">Air Cursor watches your hands through the webcam and turns them into a mouse. Everything runs on this computer: no video is saved or sent anywhere.</p>
     <div class="gestures">
-      <figure><canvas data-pose="point"></canvas><figcaption><b>Point</b>Move the cursor. Relax your hand to leave it where it is.</figcaption></figure>
-      <figure><canvas data-pose="pinch"></canvas><figcaption><b>Pinch</b>Click. Pinch and hold to drag.</figcaption></figure>
-      <figure><canvas data-pose="swipe"></canvas><figcaption><b>Open palm, rest, move</b>Up or down scrolls the page. A quick swipe left goes back.</figcaption></figure>
+      <figure><canvas data-pose="point"></canvas><figcaption><b>Point, thumb up</b>Move the cursor, like a finger gun. Relax your hand to leave it where it is.</figcaption></figure>
+      <figure><canvas data-pose="tap"></canvas><figcaption><b>Tap your thumb</b>Press it down against your hand and lift it: click.</figcaption></figure>
+      <figure><canvas data-pose="swipe"></canvas><figcaption><b>Open palm, rest, move</b>Up or down scrolls the page. Swipe left to go back, right to go forward.</figcaption></figure>
       <figure><canvas data-pose="zoom"></canvas><figcaption><b>Pinch with both hands</b>Spread to zoom in, close to zoom out</figcaption></figure>
     </div>
-    <p class="privacy">The camera runs only while Air Pen is on. Turn it off any time with <span id="toggleKey">Alt + P</span>.</p>
+    <p class="privacy">The camera runs only while Air Cursor is on. Turn it off any time with <span id="toggleKey">Alt + P</span>.</p>
   </section>
 
   <!-- 2. Camera -->
@@ -60,12 +60,13 @@
     <h1>Good to know</h1>
     <ul class="tips">
       <li><b>Relax your hand to stop.</b> The cursor only moves while you point, so you can rest your hand anywhere without the cursor drifting.</li>
+      <li><b>Clicks are quick taps.</b> The cursor holds still while your thumb is down, so it clicks where you aimed. Keeping your thumb tucked in never clicks: lift it first, then tap.</li>
       <li><b>The palm waits until it's still.</b> Open your palm and hold it still for a moment (the arrows light up yellow), then move it. Raising or lowering your hand never scrolls by accident.</li>
       <li><b>Scrolling a long page?</b> Close your hand, move it back, open it again and keep going, like lifting a mouse to reposition it.</li>
-      <li><b>Your mouse and trackpad keep working</b> the whole time. Turn Air Pen off any time with <span id="toggleKey2">Alt + P</span>.</li>
+      <li><b>Your mouse and trackpad keep working</b> the whole time. Turn Air Cursor off any time with <span id="toggleKey2">Alt + P</span>.</li>
       <li><b>Apps running as administrator</b> (some installers and settings windows) can't be controlled by gestures. That's a Windows rule.</li>
     </ul>
-    <label class="toggle"><input type="checkbox" id="hide" checked><span></span>Hide the Air Pen controls in screen shares<small>The pill and this window won't show in screen shares or recordings.</small></label>
+    <label class="toggle"><input type="checkbox" id="hide" checked><span></span>Hide the Air Cursor controls in screen shares<small>The pill and this window won't show in screen shares or recordings.</small></label>
   </section>
 
   <footer>

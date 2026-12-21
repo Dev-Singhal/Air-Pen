@@ -91,6 +91,6 @@ export function cameraProblem(e) {
   if (n === 'NotAllowedError' || n === 'SecurityError') return ['Camera blocked', 'Allow it in camera settings'];
   if (n === 'NotFoundError' || n === 'OverconstrainedError') return ['No camera found', 'Connect or turn on a webcam'];
   if (n === 'NotReadableError' || n === 'AbortError') return ['Camera busy', 'Close apps using it, then retry'];
-  if (String(e?.message || '').match(/fetch|wasm|task|model/i)) return ['Tracking didn\'t load', 'Reinstall Air Pen'];
+  if (String(e?.message || '').match(/fetch|wasm|task|model/i)) return ['Tracking didn\'t load', 'Reinstall Air Cursor'];
   return ['Camera unavailable', String(e?.message || e || 'Unknown error').slice(0, 60)];
 }

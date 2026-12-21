@@ -33,7 +33,7 @@ pub fn move_to(nx: f64, ny: f64) {
     }
 }
 
-/// Stop steering the cursor (hand lost, gesture changed, or Air Pen turned off).
+/// Stop steering the cursor (hand lost, gesture changed, or Air Cursor turned off).
 pub fn release() {
     *TARGET.lock().unwrap() = None;
 }
@@ -78,7 +78,12 @@ pub fn zoom(steps: i32) -> Result<(), String> {
 
 /// Back: Alt + Left, understood by browsers, File Explorer and most apps with history.
 pub fn back() -> Result<(), String> {
-    platform::alt_left()
+    platform::alt_arrow(false)
+}
+
+/// Forward: Alt + Right.
+pub fn forward() -> Result<(), String> {
+    platform::alt_arrow(true)
 }
 
 /// Scroll by `delta` wheel units (120 = one notch; positive = up). Smaller pieces give smooth
@@ -93,6 +98,7 @@ mod platform {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
         MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_MENU,
+        VK_RIGHT,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos, WHEEL_DELTA};
 
@@ -152,8 +158,9 @@ mod platform {
         send(&[key(VK_CONTROL, false, false), mouse(MOUSEEVENTF_WHEEL, wheel), key(VK_CONTROL, true, false)])
     }
 
-    pub fn alt_left() -> Result<(), String> {
-        send(&[key(VK_MENU, false, false), key(VK_LEFT, false, true), key(VK_LEFT, true, true), key(VK_MENU, true, false)])
+    pub fn alt_arrow(right: bool) -> Result<(), String> {
+        let arrow = if right { VK_RIGHT } else { VK_LEFT };
+        send(&[key(VK_MENU, false, false), key(arrow, false, true), key(arrow, true, true), key(VK_MENU, true, false)])
     }
 }
 
@@ -170,7 +177,7 @@ mod platform {
     pub fn ctrl_wheel(_steps: i32) -> Result<(), String> {
         Err(NOT_YET.into())
     }
-    pub fn alt_left() -> Result<(), String> {
+    pub fn alt_arrow(_right: bool) -> Result<(), String> {
         Err(NOT_YET.into())
     }
     pub fn wheel(_delta: i32) -> Result<(), String> {

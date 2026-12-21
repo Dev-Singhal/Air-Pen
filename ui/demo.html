@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Air Pen demo (no camera)</title>
+<title>Air Cursor demo (no camera)</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; font: 14px system-ui, sans-serif; background: #2b3a4a; }
   /* A stand-in desktop, so the feedback can be judged on a real-looking background. */
@@ -27,7 +27,7 @@
 </div>
 <canvas id="fx"></canvas>
 <div class="log" id="log">
-  Simulated hand: <b>move the mouse</b> to point · <b>hold click</b> pinch · <b>hold H</b> open palm (rest, then move up/down to scroll, swipe left for back) ·
+  Simulated hand: <b>move the mouse</b> to point · <b>click</b> thumb tap · <b>hold H</b> open palm (rest, then move up/down to scroll, swipe left/right for back/forward) ·
   <b>hold Z</b> two-hand pinch (move the mouse left/right to zoom) · <b>R</b> relaxed hand
 </div>
 <script type="module">
@@ -53,7 +53,7 @@ function feed(hands, dt = 45) {
   t += dt;
   const f = engine.update(hands, t, 16 / 9);
   fb.update(f, performance.now());
-  for (const ev of f.events) if (ev.type !== 'pinchStart') { log.push(ev.type + (ev.steps ? ` ${ev.steps > 0 ? '+' : ''}${ev.steps}` : '')); }
+  for (const ev of f.events) if (ev.type !== 'tapStart') { log.push(ev.type + (ev.steps ? ` ${ev.steps > 0 ? '+' : ''}${ev.steps}` : '')); }
   return f;
 }
 function current() {
@@ -63,7 +63,9 @@ function current() {
     return [handAt(innerWidth / 2 - spread, mouse.y, 'pinch'), handAt(innerWidth / 2 + spread, mouse.y, 'pinch')];
   }
   zoomBase = null;
-  return [handAt(mouse.x, mouse.y, down ? 'pinch' : keys.has('h') ? 'palm' : keys.has('r') ? 'fist' : 'point')];
+  if (keys.has('h')) return [handAt(mouse.x, mouse.y, 'palm')];
+  if (keys.has('r')) return [handAt(mouse.x, mouse.y, 'fist')];
+  return [handAt(mouse.x, mouse.y, 'point', { thumb: down ? 'down' : 'up' })];
 }
 setInterval(() => { if (!window.scripted) feed(current()); }, 45);
 

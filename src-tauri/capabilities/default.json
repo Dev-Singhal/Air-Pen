@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for Air Pen's windows",
+  "description": "Permissions for Air Cursor's windows",
   "windows": ["pill", "overlay", "setup"],
   "permissions": [
     "core:default",

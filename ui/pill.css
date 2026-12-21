@@ -38,7 +38,7 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .pill:not([data-mode="off"]):not([data-mode="starting"]):not([data-mode="error"]) .cam .pen-icon { opacity: 0; }
 .pill[data-mode="ready"] .ring { border-color: rgba(255,255,255,0.45); }
 .pill[data-mode="pointing"] .ring { border-color: #fff; }
-.pill[data-mode="pressing"] .ring { border-color: var(--chalk); transform: scale(0.9); }
+.pill[data-mode="tapping"] .ring { border-color: var(--chalk); transform: scale(0.9); }
 .pill[data-mode="palm"] .ring { border-color: var(--chalk); border-style: dashed; }
 .pill[data-mode="scrolling"] .ring { border-color: var(--chalk); }
 .pill[data-mode="zooming"] .ring { border-color: var(--chalk); transform: scale(1.12); }

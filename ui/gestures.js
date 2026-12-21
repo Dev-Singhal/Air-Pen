@@ -1,10 +1,11 @@
-// Air Pen gesture engine. Pure logic, no DOM: hand landmarks in, cursor and actions out.
+// Air Cursor gesture engine. Pure logic, no DOM: hand landmarks in, cursor and actions out.
 //
 // Input: up to two hands of MediaPipe landmarks (21 points, x and y in 0..1 of the camera frame).
 // Output, per frame: the mode, the cursor position (0..1 of the screen), whether the cursor
 // should move, and actions for the computer:
-//   down / up      left mouse button (a quick pinch = down + up = click; hold = drag)
+//   down + up      a click: while pointing, tap the thumb down against the hand and back up
 //   back           open palm swiped left
+//   forward        open palm swiped right
 //   scroll (delta) open palm moved up or down: the page follows the hand (wheel units)
 //   zoom (steps)   both hands pinching, moved apart (+) or together (-)
 //
@@ -12,8 +13,8 @@
 //   lost      no hand in view
 //   ready     hand in view, relaxed: the cursor stays where it is
 //   pointing  index finger out: the cursor follows the hand
-//   pressing  thumb and index pinched: mouse button down (moving drags)
-//   palm      open palm: scroll and swipe back; the cursor stays put
+//   tapping   pointing with the thumb pressed down: the cursor holds still; lifting the thumb clicks
+//   palm      open palm: scroll and swipe back / forward; the cursor stays put
 //   zooming   both hands pinching
 
 /** Cursor feel presets. Each pairs a One Euro filter (strong smoothing when the hand is still,
@@ -36,11 +37,13 @@ export const LM = {
 export const DEFAULTS = {
   // Comfortable box in front of you (mirrored camera coords, 0..1) mapped to the whole screen.
   box: { x0: 0.22, y0: 0.18, x1: 0.78, y1: 0.68 },
-  // Pinch: a click needs the button down at least this long before release, and the cursor
-  // stays frozen at the pinch point this long (unless the hand clearly moves), so clicks land.
-  pressDelayMs: 110,
-  clickFreezeMs: 220,
-  clickFreezeMove: 0.02, // screen widths
+  // Thumb tap (the click): the thumb tip near the side of the index or middle finger = down,
+  // away from it = up (with a gap between, so it never flickers). The cursor holds still while
+  // the thumb is down. A tap counts only if the thumb was up first and comes back up quickly:
+  // a thumb resting tucked in (how many people point) never clicks or holds the button.
+  thumbDown: 0.17,       // thumb-to-hand gap / hand size below this = thumb down (pressed on the middle finger)
+  thumbUp: 0.24,         // ...above this = thumb up (a raised "finger gun" thumb sits around 0.3-0.45)
+  tapMaxMs: 700,         // a thumb held down longer than this is resting, not clicking
   // Open palm: it must rest still briefly first (so raising a hand never scrolls or swipes).
   // Then a quick sideways swipe left = back, and moving up or down scrolls.
   armStillMs: 160,
@@ -88,6 +91,14 @@ export function pinchRatio(lm, aspect = 1) {
   return d(lm[LM.THUMB_TIP], lm[LM.INDEX_TIP], aspect) / handScale(lm, aspect);
 }
 
+/** Thumb gap: how far the thumb tip is from the side of the hand (index and middle finger
+ *  knuckles and middle joints), relative to hand size. Small = thumb pressed down. */
+export function thumbGap(lm, aspect = 1) {
+  const t = lm[LM.THUMB_TIP];
+  const near = Math.min(...[LM.INDEX_MCP, LM.INDEX_PIP, LM.MIDDLE_MCP, LM.MIDDLE_PIP].map(i => d(t, lm[i], aspect)));
+  return near / handScale(lm, aspect);
+}
+
 /** What the hand is doing in this frame, before smoothing over time. */
 export function classify(lm, aspect = 1) {
   const index = extended(lm, LM.INDEX_TIP, LM.INDEX_PIP, aspect);
@@ -100,7 +111,7 @@ export function classify(lm, aspect = 1) {
   const pr = reach > 1.05 ? pinchRatio(lm, aspect) : 1;
   const palm = index && middle && ring && pinky && pr > 0.55;
   const point = index && !middle && !ring && !pinky;
-  return { pr, reach, palm, point, fingers: { index, middle, ring, pinky } };
+  return { pr, reach, palm, point, thumb: thumbGap(lm, aspect), fingers: { index, middle, ring, pinky } };
 }
 
 const KNUCKLES = [LM.INDEX_MCP, LM.MIDDLE_MCP, 13, 17];
@@ -179,7 +190,8 @@ export function createEngine(options = {}) {
   let pos = { x: 0.5, y: 0.5 };
   const slots = [newSlot(), newSlot()];
   let primary = 0;
-  let press = null;                // { t0, at, down, free }
+  let tap = null;                  // thumb down: { t0, at, raw }
+  let thumbDown = false, thumbSeenUp = false;
   let palm = null;                 // { stillSince, armed, trail, last }
   let cooldownUntil = -Infinity;
   let zoom = null;                 // { base, level }
@@ -215,23 +227,44 @@ export function createEngine(options = {}) {
     });
   }
 
-  function endPress(events, { cancel = false } = {}) {
-    if (!press) return;
-    if (press.down) events.push({ type: 'up' });
-    else if (!cancel) events.push({ type: 'down' }, { type: 'up' }); // quick pinch = click
-    press = null;
-  }
-
   function setMode(next, events, t) {
     if (next === mode) return;
-    if (mode === 'pressing') endPress(events, { cancel: next === 'lost' || next === 'zooming' });
     if (mode === 'palm') palm = null;
-    if (next === 'pressing') {
-      press = { t0: t, at: { ...pos }, down: false, free: false };
-      events.push({ type: 'pinchStart', raw: slots[primary].a });
-    }
+    if (next !== 'pointing' && next !== 'tapping') { tap = null; thumbSeenUp = false; }
     if (next === 'palm') { palm = { stillSince: null, armed: false, trail: [], last: null, scrolling: false, lastY: 0, acc: 0 }; sfy.reset(); }
     mode = next;
+  }
+
+  /** Thumb taps while pointing. A click needs: thumb seen up, then down, then up again quickly. */
+  function thumbTaps(s, t, events) {
+    // Only a pointing hand taps. Opening or closing the hand moves the thumb too (opening a
+    // palm lifts it), so any other shape cancels a tap in progress instead of clicking.
+    if (!s.c.point) {
+      if (tap) { tap = null; mode = 'pointing'; }
+      thumbSeenUp = false;
+      thumbDown = s.c.thumb < cfg.thumbDown;
+      return;
+    }
+    const g = s.c.thumb;
+    const wasDown = thumbDown;
+    thumbDown = thumbDown ? g < cfg.thumbUp : g < cfg.thumbDown;
+    if (!thumbDown) {
+      if (tap) {
+        if (t - tap.t0 <= cfg.tapMaxMs) events.push({ type: 'down' }, { type: 'up' });
+        tap = null;
+        mode = 'pointing';
+      }
+      thumbSeenUp = true;
+      return;
+    }
+    if (!wasDown && thumbSeenUp && !tap) {
+      tap = { t0: t, at: { ...pos }, raw: s.a };
+      mode = 'tapping';
+      events.push({ type: 'tapStart', raw: s.a });
+    }
+    if (tap && t - tap.t0 > cfg.tapMaxMs) { // held down: that's a resting thumb, not a click
+      tap = null; thumbSeenUp = false; mode = 'pointing';
+    }
   }
 
   function swipes(s, t, aspect, events) {
@@ -265,7 +298,8 @@ export function createEngine(options = {}) {
     const dx = (p.x - first.x) * aspect, dy = p.y - first.y;
     const ax = Math.abs(dx), ay = Math.abs(dy);
     if (ax > cfg.swipeDist && ax > ay * cfg.swipeRatio) {
-      if (dx < 0) { events.push({ type: 'back' }); cooldownUntil = t + cfg.swipeCooldownMs; } // right swipe: nothing yet
+      events.push({ type: dx < 0 ? 'back' : 'forward' });
+      cooldownUntil = t + cfg.swipeCooldownMs;
       palm.armed = false; palm.stillSince = null; palm.trail = [];
     } else if (ay > cfg.scrollStart && ay > ax * 1.2) {
       palm.scrolling = true;
@@ -274,8 +308,8 @@ export function createEngine(options = {}) {
   }
 
   function out(events, extra = {}) {
-    const move = mode === 'pointing' || (mode === 'pressing' && press?.free);
-    const at = mode === 'pressing' && press && !press.free ? press.at : pos;
+    const move = mode === 'pointing';
+    const at = mode === 'tapping' && tap ? tap.at : pos;
     return { mode, x: at.x, y: at.y, move, events, palm: palm ? { armed: palm.armed, scrolling: palm.scrolling } : null, zoom: null, ...extra };
   }
 
@@ -330,9 +364,9 @@ export function createEngine(options = {}) {
       }
 
       // ---- one hand drives: the primary ----
-      const active = i => slots[i].lm && ((slots[i].pinching && !slots[i].latch) || slots[i].c?.point);
+      const active = i => slots[i].lm && slots[i].c?.point;
       if (!slots[primary].lm) { primary = 1 - primary; resetFilter(); }
-      else if (mode !== 'pressing' && !active(primary) && active(1 - primary)) { primary = 1 - primary; resetFilter(); }
+      else if (mode !== 'tapping' && !active(primary) && active(1 - primary)) { primary = 1 - primary; resetFilter(); thumbSeenUp = false; }
       const s = slots[primary];
       if (!s.lm) return out(events);
 
@@ -343,26 +377,20 @@ export function createEngine(options = {}) {
         const dx = smooth.x - held.x, dy = (smooth.y - held.y) / cfg.screenAspect, dd = Math.hypot(dx, dy);
         if (dd > cfg.deadZone) { const k = (dd - cfg.deadZone) / dd; held = { x: held.x + (smooth.x - held.x) * k, y: held.y + (smooth.y - held.y) * k }; }
       }
-      pos = held;
+      if (mode !== 'tapping') pos = held; // the cursor holds still while the thumb is down
 
-      const pinch = s.pinching && !s.latch;
-      const target = pinch ? 'pressing' : s.c.palm ? 'palm' : s.c.point ? 'pointing' : 'ready';
-      if (target === 'pressing' || mode === 'pressing' || mode === 'lost' || mode === 'zooming') {
-        // Pinch is already debounced; coming back into view acts at once.
+      const target = s.c.palm ? 'palm' : s.c.point ? 'pointing' : 'ready';
+      const current = mode === 'tapping' ? 'pointing' : mode;
+      if (current === 'lost' || current === 'zooming') {
         pending = null; pendingCount = 0;
         setMode(target, events, tMs);
-      } else if (target !== mode) {
+      } else if (target !== current) {
         if (target === pending) { if (++pendingCount >= cfg.modeFrames) { setMode(target, events, tMs); pending = null; } }
         else { pending = target; pendingCount = 1; }
       } else { pending = null; pendingCount = 0; }
 
-      if (mode === 'pressing' && press) {
-        if (!press.down && tMs - press.t0 >= cfg.pressDelayMs) { events.push({ type: 'down' }); press.down = true; }
-        if (!press.free) {
-          const moved = Math.hypot(pos.x - press.at.x, (pos.y - press.at.y) / cfg.screenAspect);
-          if (tMs - press.t0 >= cfg.clickFreezeMs || moved > cfg.clickFreezeMove) press.free = true;
-        }
-      }
+      if (mode === 'pointing' || mode === 'tapping') thumbTaps(s, tMs, events);
+      else thumbDown = false;
       if (mode === 'palm' && palm) swipes(s, tMs, aspect, events);
 
       return out(events, { raw: s.a });

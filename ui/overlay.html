@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Air Pen feedback</title>
+<title>Air Cursor feedback</title>
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
   canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
@@ -19,8 +19,8 @@ window.addEventListener('resize', () => fb.resize());
 const T = window.__TAURI__;
 if (T) {
   // Frames and messages come from the pill, which runs tracking and owns the state.
-  T.event.listen('airpen:frame', e => fb.update(e.payload));
-  T.event.listen('airpen:toast', e => fb.toast(e.payload));
+  T.event.listen('aircursor:frame', e => fb.update(e.payload));
+  T.event.listen('aircursor:toast', e => fb.toast(e.payload));
 }
 
 // Draw only while something is on screen or moving, to keep the processor free.
@@ -31,7 +31,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-window.airpenFeedback = fb;
+window.aircursorFeedback = fb;
 </script>
 </body>
 </html>
