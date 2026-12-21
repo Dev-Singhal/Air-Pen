@@ -67,8 +67,8 @@ function onFrame(lm, t, aspect) {
     if (f.events.some(e => e.type === 'strokeStart') && f.raw) markCorner(f.raw);
   }
 
-  emitTo('overlay', 'airpen:pen', { mode: calib ? (f.mode === 'lost' ? 'lost' : 'ready') : f.mode, x: f.x, y: f.y, events });
-  if (setupOpen) emitTo('setup', 'airpen:hand', { lm, mode: f.mode, raw: f.raw || null, box: engine.config.box, calib: calib?.step || 0, fps: tracker.fps });
+  emitTo('overlay', 'airpen:pen', { mode: calib ? (f.mode === 'lost' ? 'lost' : 'ready') : f.mode, x: f.x, y: f.y, lead: calib ? null : f.lead, events });
+  if (setupOpen) emitTo('setup', 'airpen:hand', { lm, mode: f.mode, raw: f.raw || null, box: engine.config.box, calib: calib?.step || 0, fps: tracker.fps, camFps: tracker.camFps, detectMs: Math.round(tracker.detectMs), delegate: tracker.delegate });
 
   if (!calib && f.mode !== lastMode) { lastMode = f.mode; setStatus(f.mode); }
 }

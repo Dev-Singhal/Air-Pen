@@ -8,7 +8,7 @@
 <body>
 <main>
   <header>
-    <div class="brand"><span class="dot"></span>Air Pen</div>
+    <div class="brand"><span class="dot"></span>Air Pen <span class="ver" id="ver"></span></div>
     <ol class="steps" id="steps"><li></li><li></li><li></li><li></li></ol>
   </header>
 
@@ -31,6 +31,7 @@
     <p class="lead">Sit back so your hand fits comfortably in view, about an arm's length from the screen. Good light in front of you helps.</p>
     <div class="stage"><canvas id="live"></canvas><div class="badge" id="liveMode">Camera off</div></div>
     <div class="row"><button class="primary" id="camOn">Turn on the camera</button><span class="note" id="fps"></span></div>
+    <p class="note speed" id="speedTip"></p>
   </section>
 
   <!-- 3. Calibrate -->

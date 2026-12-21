@@ -144,3 +144,12 @@ test('real-world jitter does not create phantom strokes while pointing', () => {
   assert.equal(r.events.filter(ev => ev.type === 'strokeStart').length, 0);
   assert.ok(pinchRatio(makeHand({ pose: 'point' }), A) > DEFAULTS.pinchOff);
 });
+
+test('the lead point is the newest unsmoothed position, so the ink tip keeps up', () => {
+  const e = createEngine();
+  let f;
+  for (let i = 0; i < 20; i++) f = e.update(makeHand({ pose: 'pinch', cx: 0.7 - i * 0.012, cy: 0.4 }), i * FRAME, A);
+  const target = mapToScreen({ x: 1 - (0.7 - 19 * 0.012), y: 0.4 }, DEFAULTS.box);
+  assert.ok(Math.abs(f.lead.x - target.x) < 0.002, `lead ${f.lead.x} vs ${target.x}`);
+  assert.ok(Math.abs(f.x - target.x) > Math.abs(f.lead.x - target.x), 'smoothed point trails the lead');
+});

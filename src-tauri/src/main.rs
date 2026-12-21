@@ -168,15 +168,17 @@ fn register_hotkeys(app: &AppHandle) {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let pen = CheckMenuItem::with_id(app, "pen", "Air pen on", true, false, None::<&str>)?;
     let hint = MenuItem::with_id(app, "hint", "Pinch to draw · point for the laser · open palm to pause", false, None::<&str>)?;
+    let version = MenuItem::with_id(app, "version", format!("Version {}", app.package_info().version), false, None::<&str>)?;
     let setup = MenuItem::with_id(app, "setup", "Setup and calibration…", true, None::<&str>)?;
     let pill = MenuItem::with_id(app, "pill", "Show the pill", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Air Pen", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&pen, &hint, &PredefinedMenuItem::separator(app)?, &setup, &pill, &PredefinedMenuItem::separator(app)?, &quit],
+        &[&pen, &hint, &PredefinedMenuItem::separator(app)?, &setup, &pill, &PredefinedMenuItem::separator(app)?, &version, &quit],
     )?;
     *app.state::<AppState>().pen_item.lock().unwrap() = Some(pen);
-    let mut tray = TrayIconBuilder::with_id("airpen").tooltip("Air Pen").menu(&menu).show_menu_on_left_click(true);
+    let tooltip = format!("Air Pen {}", app.package_info().version);
+    let mut tray = TrayIconBuilder::with_id("airpen").tooltip(&tooltip).menu(&menu).show_menu_on_left_click(true);
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }

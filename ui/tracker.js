@@ -16,10 +16,14 @@ async function loadLandmarker() {
     minTrackingConfidence: 0.5,
   });
   try {
-    return await HandLandmarker.createFromOptions(files, options('GPU'));
+    const lm = await HandLandmarker.createFromOptions(files, options('GPU'));
+    lm.__delegate = 'GPU';
+    return lm;
   } catch (e) {
     console.warn('GPU tracking unavailable, using the processor', e);
-    return await HandLandmarker.createFromOptions(files, options('CPU'));
+    const lm = await HandLandmarker.createFromOptions(files, options('CPU'));
+    lm.__delegate = 'CPU';
+    return lm;
   }
 }
 
@@ -29,6 +33,9 @@ export class Tracker {
     this.stream = null;
     this.running = false;
     this.fps = 0;
+    this.detectMs = 0;   // average time tracking takes per frame
+    this.delegate = '';  // 'GPU' or 'CPU'
+    this.camFps = 0;     // frame rate the camera says it delivers
   }
 
   /** Starts the camera and calls onFrame(landmarks | null, timeMs, aspect) for every video frame. */
@@ -43,6 +50,8 @@ export class Tracker {
       }),
     ]);
     this.stream = stream;
+    this.delegate = landmarker.__delegate || '';
+    this.camFps = Math.round(stream.getVideoTracks()[0]?.getSettings?.().frameRate || 0);
     this.video.srcObject = stream;
     await this.video.play();
     this.running = true;
@@ -56,6 +65,8 @@ export class Tracker {
         const t = performance.now();
         let lm = null;
         try { lm = landmarker.detectForVideo(v, t).landmarks?.[0] || null; } catch (e) { console.warn(e); }
+        const took = performance.now() - t;
+        this.detectMs = this.detectMs ? this.detectMs * 0.9 + took * 0.1 : took;
         onFrame(lm, t, (v.videoWidth || 16) / (v.videoHeight || 9));
         frames++;
         if (t - fpsStart > 1000) { this.fps = Math.round(frames * 1000 / (t - fpsStart)); frames = 0; fpsStart = t; }

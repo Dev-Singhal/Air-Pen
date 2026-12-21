@@ -82,6 +82,22 @@ function drawLive(canvasId, showBox) {
   }
 }
 
+/** Tracking speed, in words: what the camera delivers, what tracking keeps up with, and what to try. */
+function paintSpeed(s) {
+  if (!s || !s.fps) { $('fps').textContent = ''; $('speedTip').textContent = ''; return; }
+  const parts = [`${s.fps} frames a second`];
+  if (s.detectMs) parts.push(`${s.detectMs} ms per frame`);
+  if (s.delegate) parts.push(s.delegate === 'GPU' ? 'graphics chip' : 'processor');
+  $('fps').textContent = parts.join(' · ');
+  let tip = '', warn = false;
+  if (s.fps < 20 && s.camFps && s.camFps < 24) { tip = `Your camera is only sending ${s.camFps} frames a second. Webcams slow down in dim light: more light on your face and hand usually fixes this.`; warn = true; }
+  else if (s.fps < 20 && s.detectMs > 30) { tip = 'Tracking is taking a while per frame. Closing heavy apps or plugging in the charger helps.'; warn = true; }
+  else if (s.fps < 20) { tip = 'Tracking is running slowly. More light and plugging in the charger usually help.'; warn = true; }
+  else tip = 'Tracking speed looks good.';
+  $('speedTip').textContent = tip;
+  $('speedTip').classList.toggle('warn', warn);
+}
+
 function setBadge(id, text, live) { const b = $(id); b.textContent = text; b.classList.toggle('live', !!live); }
 
 function loop(now) {
@@ -129,10 +145,11 @@ function paintKeys(labels = {}) {
 }
 
 if (T) {
+  T.app?.getVersion?.().then(v => { $('ver').textContent = v; }).catch(() => {});
   T.event.listen('airpen:hand', e => {
     last = e.payload;
     setBadge('liveMode', MODE_WORDS[last.mode] || last.mode, last.mode !== 'lost');
-    $('fps').textContent = last.fps ? `${last.fps} frames a second` : '';
+    paintSpeed(last);
   });
   T.event.listen('airpen:pen-state', e => { enabled = !!e.payload; paintCam(); });
   T.event.listen('airpen:calib', e => {

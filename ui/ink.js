@@ -29,7 +29,7 @@ function strokePath(points, w, h, size, done) {
     size,
     thinning: 0.45,
     smoothing: 0.6,
-    streamline: 0.3, // the gesture engine already smooths; more here would shorten quick strokes
+    streamline: done ? 0.3 : 0.12, // light while drawing so the tip keeps up; the engine already smooths
     simulatePressure: true,
     start: { taper: taper(1.5), cap: true },
     end: { taper: done ? taper(2.5) : 0, cap: true },
@@ -100,6 +100,7 @@ export class InkRenderer {
   /** One frame from the gesture engine. */
   setPen(frame, now = performance.now()) {
     this.pen = { mode: frame.mode, x: frame.x, y: frame.y };
+    this.lead = frame.mode === 'drawing' && frame.lead ? frame.lead : null;
     for (const ev of frame.events || []) this.handle(ev, now);
     if (frame.mode === 'pointing') this.laser.push({ x: frame.x, y: frame.y, t: now });
   }
@@ -143,10 +144,11 @@ export class InkRenderer {
   /** Spring the cursor toward the pen, and its look toward the current mode. */
   updateCursor(dt) {
     const m = this.pen.mode;
-    const k = 1 - Math.exp(-dt / 0.06);   // position: quick, no overshoot
+    const k = 1 - Math.exp(-dt / 0.025);  // position: near-instant, no overshoot
     const kl = 1 - Math.exp(-dt / 0.09);  // look: a touch softer
     const c = this.cursor;
-    if (m !== 'lost' && m !== 'off') { c.x = lerp(c.x, this.pen.x, c.alpha < 0.05 ? 1 : k); c.y = lerp(c.y, this.pen.y, c.alpha < 0.05 ? 1 : k); }
+    const tx = this.lead ? this.lead.x : this.pen.x, ty = this.lead ? this.lead.y : this.pen.y;
+    if (m !== 'lost' && m !== 'off') { c.x = lerp(c.x, tx, c.alpha < 0.05 ? 1 : k); c.y = lerp(c.y, ty, c.alpha < 0.05 ? 1 : k); }
     const target = {
       ready: { r: 11, alpha: 1, fill: 0, laser: 0 },
       drawing: { r: 4, alpha: 1, fill: 1, laser: 0 },
@@ -246,7 +248,17 @@ export class InkRenderer {
       if (t >= 1) this.clearing = null;
       else for (const s of this.clearing.strokes) fillInk(ctx, strokePath(s.points, w, h, s.size, true), s.color, 1 - t);
     }
-    if (this.active) fillInk(ctx, strokePath(this.active.points, w, h, this.active.size, false), this.active.color);
+    if (this.active) {
+      // Extend the tip toward the newest hand position (at most a short reach, so a tracking glitch can't fling it).
+      let pts = this.active.points;
+      if (this.lead && pts.length) {
+        const [lx, ly] = pts[pts.length - 1];
+        const dx = this.lead.x - lx, dy = this.lead.y - ly, d = Math.hypot(dx, dy), max = 0.06;
+        const k = d > max ? max / d : 1;
+        pts = [...pts, [lx + dx * k, ly + dy * k]];
+      }
+      fillInk(ctx, strokePath(pts, w, h, this.active.size, false), this.active.color);
+    }
     this.drawLaser(ctx, now);
     this.updateCursor(dt);
     this.drawCursor(ctx, now);

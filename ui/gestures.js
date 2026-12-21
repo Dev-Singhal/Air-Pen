@@ -210,7 +210,9 @@ export function createEngine(options = {}) {
       }
       if (c.palm) { palmTrail.push({ x: 1 - lm[LM.MIDDLE_MCP].x, y: lm[LM.MIDDLE_MCP].y, t: tMs }); detectSwipe(tMs, events); }
 
-      return { mode, x: pos.x, y: pos.y, raw: a, pinch: c.pr, events };
+      // lead: the newest unsmoothed position. The overlay draws the stroke's tip out to it,
+      // so the ink keeps up with your hand; the smoothed points replace it a frame later.
+      return { mode, x: pos.x, y: pos.y, lead: rawPos, raw: a, pinch: c.pr, events };
     },
   };
 }
