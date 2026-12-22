@@ -1,5 +1,8 @@
 @import url("theme.css");
 
+/* A slightly stronger edge so a dark pill still reads on a dark desktop. */
+@media (prefers-color-scheme: dark) { :root { --pill-edge: rgba(255, 255, 255, 0.16); } }
+
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
   font: 13px/16px var(--font); color: var(--label); -webkit-font-smoothing: antialiased;
@@ -9,11 +12,12 @@ button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 50%, 
 
 /* A HUD capsule: translucent material, hairline edge, soft lift. */
 .pill {
-  position: absolute; left: 8px; right: 8px; top: 6px; height: 52px; display: flex; align-items: center; gap: 10px;
+  /* The window is transparent and clips anything outside it, so the pill keeps a 14 px
+     margin and its shadow stays inside that margin (offset + blur < 14 px). */
+  position: absolute; inset: 14px; height: 52px; display: flex; align-items: center; gap: 10px;
   padding: 0 6px 0 6px; border-radius: 26px; background: var(--hud);
-  border: 0.5px solid var(--hud-edge);
-  box-shadow: var(--shadow), inset 0 0.5px 0 var(--hud-highlight);
-  -webkit-backdrop-filter: blur(30px) saturate(1.8); backdrop-filter: blur(30px) saturate(1.8);
+  border: 0.5px solid var(--pill-edge, var(--hud-edge));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 3px 9px rgba(0, 0, 0, 0.22), inset 0 0.5px 0 var(--hud-highlight);
   transition: border-color 0.25s var(--ease);
 }
 

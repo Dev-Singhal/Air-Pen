@@ -67,7 +67,7 @@ fn fit_overlay(app: &AppHandle) {
 /// Pill starts near the top centre of the primary display.
 fn place_pill(app: &AppHandle, pill: &WebviewWindow) {
     if let Ok(Some(m)) = app.primary_monitor() {
-        let size = pill.outer_size().unwrap_or(PhysicalSize::new(340, 64));
+        let size = pill.outer_size().unwrap_or(PhysicalSize::new(368, 80));
         let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
         let y = m.position().y + (m.size().height as f64 * 0.04) as i32;
         let _ = pill.set_position(PhysicalPosition::new(x, y));
@@ -272,7 +272,7 @@ fn build_windows(app: &AppHandle) -> tauri::Result<()> {
 
     let pill = WebviewWindowBuilder::new(app, "pill", WebviewUrl::App("index.html".into()))
         .title("Air Cursor")
-        .inner_size(340.0, 64.0)
+        .inner_size(368.0, 80.0)
         .transparent(true)
         .decorations(false)
         .shadow(false)
