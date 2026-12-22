@@ -43,7 +43,7 @@ const P = (cx = 0.5, cy = 0.4) => makeHand({ pose: 'point', thumb: 'down', cx, c
 test('thumb tap = one click: thumb up, down, up', () => {
   const e = createEngine();
   let r = run(e, repeat(5, () => G()));
-  r = run(e, [...repeat(3, () => P()), ...repeat(3, () => G())], r.t);
+  r = run(e, [...repeat(3, () => P()), ...repeat(10, () => G())], r.t); // the click waits ~350 ms for a second press
   assert.deepEqual(types(r), ['down', 'up']);
 });
 
@@ -69,7 +69,7 @@ test('a thumb held down for long is resting, not clicking', () => {
   let r = run(e, repeat(5, () => G()));
   r = run(e, [...repeat(20, () => P()), ...repeat(3, () => G())], r.t); // ~0.9 s down
   assert.equal(types(r).length, 0);
-  r = run(e, [...repeat(3, () => P()), ...repeat(3, () => G())], r.t);   // a proper tap afterwards still works
+  r = run(e, [...repeat(3, () => P()), ...repeat(10, () => G())], r.t);  // a proper tap afterwards still works
   assert.deepEqual(types(r), ['down', 'up']);
 });
 
@@ -78,6 +78,53 @@ test('two taps = two clicks (double-click)', () => {
   let r = run(e, repeat(5, () => G()));
   r = run(e, [...repeat(2, () => P()), ...repeat(2, () => G()), ...repeat(2, () => P()), ...repeat(2, () => G())], r.t);
   assert.deepEqual(types(r), ['down', 'up', 'down', 'up']);
+});
+
+test('drag: tap, then press and hold while moving; lift the thumb to drop', () => {
+  const e = createEngine();
+  let r = run(e, repeat(5, () => G(0.5)));
+  const aim = { x: r.last.x, y: r.last.y };
+  r = run(e, [...repeat(2, () => P(0.5)), ...repeat(2, () => G(0.5)), ...repeat(8, () => P(0.5))], r.t);
+  assert.deepEqual(types(r), ['down'], 'one press, no click before it');
+  assert.equal(e.mode, 'dragging');
+  const pressedAt = r.out.find(o => o.events.some(ev => ev.type === 'down'));
+  assert.ok(Math.abs(pressedAt.x - aim.x) < 0.01, 'pressed where you tapped');
+  r = run(e, repeat(12, i => P(0.5 - i * 0.02)), r.t);           // carry it across
+  assert.equal(types(r).length, 0);
+  assert.ok(r.last.move && r.last.x > aim.x + 0.1, 'the cursor follows while dragging');
+  r = run(e, repeat(3, () => G(0.26)), r.t);                    // lift the thumb
+  assert.deepEqual(types(r), ['up']);
+  assert.equal(e.mode, 'pointing');
+});
+
+test('drag starts at once if the hand moves during the second press', () => {
+  const e = createEngine();
+  let r = run(e, repeat(5, () => G(0.5)));
+  r = run(e, [...repeat(2, () => P(0.5)), ...repeat(2, () => G(0.5)), P(0.5), ...repeat(4, i => P(0.48 - i * 0.02))], r.t);
+  assert.deepEqual(types(r), ['down']);
+  assert.equal(e.mode, 'dragging');
+});
+
+test('opening the hand or losing it mid-drag drops the item', () => {
+  const e = createEngine();
+  let r = run(e, repeat(5, () => G(0.5)));
+  r = run(e, [...repeat(2, () => P(0.5)), ...repeat(2, () => G(0.5)), ...repeat(8, () => P(0.5))], r.t);
+  r = run(e, repeat(5, () => H('palm', 0.5)), r.t);
+  assert.deepEqual(types(r), ['up'], 'palm drops');
+  const e2 = createEngine();
+  r = run(e2, repeat(5, () => G(0.5)));
+  r = run(e2, [...repeat(2, () => P(0.5)), ...repeat(2, () => G(0.5)), ...repeat(8, () => P(0.5)), ...repeat(12, () => null)], r.t);
+  assert.deepEqual(types(r), ['down', 'up'], 'losing the hand drops');
+});
+
+test('a tap then moving away clicks straight away, where you tapped', () => {
+  const e = createEngine();
+  let r = run(e, repeat(5, () => G(0.5)));
+  const aim = { x: r.last.x, y: r.last.y };
+  r = run(e, [...repeat(2, () => P(0.5)), ...repeat(2, () => G(0.5)), ...repeat(4, i => G(0.45 - i * 0.05))], r.t);
+  const clicked = r.out.find(o => o.events.some(ev => ev.type === 'down'));
+  assert.ok(clicked, 'clicked');
+  assert.ok(Math.abs(clicked.x - aim.x) < 0.01 && !clicked.move, 'at the tap, cursor still');
 });
 
 test('losing the hand or relaxing it mid-tap cancels the click', () => {
@@ -206,7 +253,7 @@ test('zooming never clicks, and a tap works right after', () => {
   const e = createEngine();
   let r = run(e, repeat(6, i => [H('pinch', 0.4 - i * 0.02), H('pinch', 0.6 + i * 0.02)]));
   assert.ok(!types(r).includes('down'));
-  r = run(e, [...repeat(4, () => G(0.4)), ...repeat(2, () => P(0.4)), ...repeat(3, () => G(0.4))], r.t);
+  r = run(e, [...repeat(4, () => G(0.4)), ...repeat(2, () => P(0.4)), ...repeat(10, () => G(0.4))], r.t);
   assert.deepEqual(types(r), ['down', 'up']);
 });
 

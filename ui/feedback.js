@@ -32,6 +32,7 @@ const LOOK = {
   ready:    { r: 10, alpha: 0.55, fill: 0, palm: 0 },
   pointing: { r: 13, alpha: 1, fill: 0, palm: 0 },
   tapping:  { r: 8, alpha: 1, fill: 1, palm: 0 },
+  dragging: { r: 11, alpha: 1, fill: 1, palm: 0 },
   palm:     { r: 24, alpha: 0.9, fill: 0, palm: 1 },
   zooming:  { r: 6, alpha: 0, fill: 0, palm: 0 },
   lost:     { r: 18, alpha: 0, fill: 0, palm: 0 },
@@ -157,6 +158,19 @@ export class Feedback {
       const dir = this.scrollDir < 0 ? 'up' : 'down';
       for (let k = -3; k <= 3; k++) chevron(ctx, tx, y + k * 16 + off, dir, 4);
       ctx.restore();
+    }
+    // Dragging: a small glass label under the filled ring, so a held button is never a surprise.
+    if (this.state.mode === 'dragging') {
+      ctx.globalAlpha = g.alpha; ctx.shadowBlur = 8; ctx.shadowColor = 'rgba(0,0,0,0.3)';
+      ctx.font = FONT;
+      const text = 'Dragging', tw = ctx.measureText(text).width, bw = tw + 24, bh = 26, by = y + g.r + 14;
+      ctx.fillStyle = S.hud;
+      roundRect(ctx, x - bw / 2, by, bw, bh, bh / 2); ctx.fill();
+      ctx.shadowBlur = 0;
+      roundRect(ctx, x - bw / 2, by, bw, bh, bh / 2);
+      glassEdge(ctx, S, by, by + bh);
+      ctx.fillStyle = S.label; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, x, by + bh / 2 + 0.5);
     }
     ctx.restore();
   }

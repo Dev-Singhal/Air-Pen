@@ -12,6 +12,7 @@ Control your computer with your hands, through your webcam. Point to move the cu
 |---|---|
 | **Point, thumb up** (like a finger gun) | Moves the cursor. Relax your hand and the cursor stays where it is |
 | **Tap your thumb** down against your hand and lift it | Click. Two quick taps = double-click |
+| **Tap, then tap and hold**, move, lift | Drag: the second press holds the mouse button down while you move; lifting your thumb drops. A single click waits about a third of a second for that second press |
 | **Open palm, rest, move up or down** | Scroll. The page follows your hand, like dragging a touch screen. For long pages, close your hand, move back, open and go again |
 | **Open palm, rest, swipe left** | Back (Alt + Left: browsers, File Explorer, most apps with history) |
 | **Open palm, rest, swipe right** | Forward (Alt + Right) |
