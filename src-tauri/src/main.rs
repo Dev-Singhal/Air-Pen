@@ -14,6 +14,7 @@
 //! The pill and setup window can be hidden from screen capture.
 
 mod input;
+mod updates;
 
 use std::str::FromStr;
 use std::sync::Mutex;
@@ -102,6 +103,7 @@ fn open_setup(app: AppHandle) {
         let _ = w.unminimize();
         let _ = w.set_focus();
     }
+    updates::check_if_stale(&app);
 }
 
 #[tauri::command]
@@ -211,17 +213,19 @@ fn register_hotkeys(app: &AppHandle) {
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let pen = CheckMenuItem::with_id(app, "pen", "Air pen on", true, false, None::<&str>)?;
-    let hint = MenuItem::with_id(app, "hint", "Point to move · pinch to click · open palm to scroll · two hands to zoom", false, None::<&str>)?;
+    let pen = CheckMenuItem::with_id(app, "pen", "Air Cursor on", true, false, None::<&str>)?;
+    let hint = MenuItem::with_id(app, "hint", "Point to move · tap your thumb to click · open palm to scroll · two hands to zoom", false, None::<&str>)?;
     let version = MenuItem::with_id(app, "version", format!("Version {}", app.package_info().version), false, None::<&str>)?;
     let setup = MenuItem::with_id(app, "setup", "Setup and calibration…", true, None::<&str>)?;
     let pill = MenuItem::with_id(app, "pill", "Show the pill", true, None::<&str>)?;
+    let update = MenuItem::with_id(app, "update", updates::CHECK_LABEL, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Air Cursor", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&pen, &hint, &PredefinedMenuItem::separator(app)?, &setup, &pill, &PredefinedMenuItem::separator(app)?, &version, &quit],
+        &[&pen, &hint, &PredefinedMenuItem::separator(app)?, &setup, &pill, &PredefinedMenuItem::separator(app)?, &version, &update, &quit],
     )?;
     *app.state::<AppState>().pen_item.lock().unwrap() = Some(pen);
+    *updates::TRAY_ITEM.lock().unwrap() = Some(update);
     let tooltip = format!("Air Cursor {}", app.package_info().version);
     let mut tray = TrayIconBuilder::with_id("aircursor").tooltip(&tooltip).menu(&menu).show_menu_on_left_click(true);
     if let Some(icon) = app.default_window_icon() {
@@ -239,6 +243,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 place_pill(app, &w);
             }
         }
+        "update" => updates::tray_clicked(app),
         "quit" => app.exit(0),
         _ => {}
     })
@@ -301,6 +306,8 @@ fn build_windows(app: &AppHandle) -> tauri::Result<()> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("pill") {
                 let _ = w.show();
@@ -356,7 +363,10 @@ fn main() {
             nav_forward,
             ms_since_input,
             nav_scroll,
-            quit
+            quit,
+            updates::check_for_update,
+            updates::pending_update,
+            updates::install_update
         ])
         .setup(|app| {
             app.manage(AppState { hotkeys: Mutex::new(Vec::new()), pen_item: Mutex::new(None) });
@@ -365,6 +375,7 @@ fn main() {
             fit_overlay(&handle); // also tells the input layer the screen size
             build_tray(&handle)?;
             register_hotkeys(&handle);
+            updates::start_background_checks(handle.clone());
             // AIRPEN_SIM=1 runs a simulated hand a few seconds after launch (no camera needed).
             if std::env::var_os("AIRPEN_SIM").is_some() {
                 let h = handle.clone();

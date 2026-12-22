@@ -209,7 +209,38 @@ function paintKeys(labels = {}) {
   if (labels.toggle) for (const id of ['toggleKey', 'toggleKey2']) if ($(id)) $(id).textContent = labels.toggle;
 }
 
+// ---------- Updates ----------
+function showUpdate(u) {
+  if (!u) { $('update').hidden = true; return; }
+  $('update').hidden = false;
+  $('updTitle').textContent = `Air Cursor ${u.version} is ready to install`;
+  $('updMsg').textContent = 'It installs in a few seconds, then Air Cursor opens again.';
+  $('updBtn').disabled = false; $('updBarWrap').hidden = true;
+}
+$('updBtn').onclick = async () => {
+  $('updBtn').disabled = true; $('updBarWrap').hidden = false; $('updBar').style.width = '0%';
+  $('updMsg').textContent = 'Downloading…';
+  try { await T.core.invoke('install_update'); }
+  catch (e) { $('updMsg').textContent = String(e); $('updBtn').disabled = false; $('updBtn').textContent = 'Try again'; $('updBarWrap').hidden = true; }
+};
+$('checkBtn').onclick = async () => {
+  const b = $('checkBtn');
+  b.textContent = 'Checking…';
+  try {
+    const u = await T.core.invoke('check_for_update');
+    showUpdate(u);
+    b.textContent = u ? `Version ${u.version} is available` : 'You have the latest version';
+  } catch { b.textContent = "Couldn't check. Try again later"; }
+  setTimeout(() => { b.textContent = 'Check for updates'; }, 4000);
+};
+
 if (T) {
+  T.core.invoke('pending_update').then(showUpdate).catch(() => {});
+  T.event.listen('aircursor:update', e => { if (e.payload || $('updBtn').disabled === false) showUpdate(e.payload); });
+  T.event.listen('aircursor:update-progress', e => {
+    $('updBar').style.width = e.payload + '%';
+    $('updMsg').textContent = e.payload >= 100 ? 'Installing…' : `Downloading… ${e.payload}%`;
+  });
   T.app?.getVersion?.().then(v => { $('ver').textContent = v; }).catch(() => {});
   T.event.listen('aircursor:hand', e => {
     last = e.payload;

@@ -4,7 +4,10 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # Website edits don't need a new app build (Vercel deploys those).
+    paths-ignore: ["website/**"]
   pull_request:
+    paths-ignore: ["website/**"]
   workflow_dispatch:
 
 permissions:
@@ -78,10 +81,15 @@ jobs:
       - name: Build Air Cursor
         working-directory: src-tauri
         run: cargo tauri build --bundles app,dmg
+      # The auto-updater installs a zipped copy of the app.
+      - name: Package Mac app for updates
+        run: tar -czf AirCursor-Mac.app.tar.gz -C src-tauri/target/release/bundle/macos "Air Cursor.app"
       - uses: actions/upload-artifact@v4
         with:
           name: AirCursor-Mac
-          path: src-tauri/target/release/bundle/dmg/*.dmg
+          path: |
+            src-tauri/target/release/bundle/dmg/*.dmg
+            AirCursor-Mac.app.tar.gz
           if-no-files-found: error
 
   # Tagged versions (e.g. v0.1.0) publish a release with fixed file names:
@@ -100,7 +108,36 @@ jobs:
           mkdir out
           cp "$(find dl/AirCursor-Windows-installer -name '*.exe' | head -1)" out/AirCursor-Setup.exe
           cp "$(find dl/AirCursor-Mac -name '*.dmg' | head -1)" out/AirCursor-Mac.dmg
+          cp "$(find dl/AirCursor-Mac -name 'AirCursor-Mac.app.tar.gz' | head -1)" out/AirCursor-Mac.app.tar.gz
           ls -la out
+
+      # Auto-updates: sign the final files with Air Cursor's update key and publish
+      # latest.json, which installed copies check for new versions.
+      - name: Sign updates and write latest.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::No update key in secrets; skipping auto-update files."
+            exit 0
+          fi
+          cd out
+          npx --yes @tauri-apps/cli@2 signer sign AirCursor-Setup.exe > /dev/null
+          npx --yes @tauri-apps/cli@2 signer sign AirCursor-Mac.app.tar.gz > /dev/null
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          jq -n \
+            --arg v "${TAG#v}" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg notes "See https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}" \
+            --arg wsig "$(cat AirCursor-Setup.exe.sig)" --arg wurl "$base/AirCursor-Setup.exe" \
+            --arg msig "$(cat AirCursor-Mac.app.tar.gz.sig)" --arg murl "$base/AirCursor-Mac.app.tar.gz" \
+            '{version:$v, notes:$notes, pub_date:$date, platforms:{
+               "windows-x86_64":{signature:$wsig, url:$wurl},
+               "darwin-aarch64":{signature:$msig, url:$murl}}}' > latest.json
+          rm -f *.sig
+          head -c 400 latest.json; echo
       - uses: softprops/action-gh-release@v2
         with:
           files: out/*

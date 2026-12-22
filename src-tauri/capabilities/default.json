@@ -2,10 +2,16 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permissions for Air Cursor's windows",
-  "windows": ["pill", "overlay", "setup"],
+  "windows": [
+    "pill",
+    "overlay",
+    "setup"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
-    "core:event:allow-emit-to"
+    "core:event:allow-emit-to",
+    "updater:default",
+    "process:allow-restart"
   ]
 }

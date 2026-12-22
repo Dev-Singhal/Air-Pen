@@ -70,6 +70,18 @@ The interface follows Apple's [Human Interface Guidelines](https://developer.app
 - The pill and the on-screen hints use a HUD style: a translucent capsule with a hairline edge. The setup window uses grouped rows with switches and segmented controls, like System Settings.
 - Respects Reduce Motion and shows a visible focus ring for keyboard use.
 
+## Download and updates
+
+Website: https://air-cursor.vercel.app (the `website/` folder, deployed by Vercel on every push).
+
+Tagged versions (`v0.6.0` and so on) publish a GitHub release with fixed names, so these links always give the newest version:
+
+- https://github.com/Dev-Singhal/Air-Pen/releases/latest/download/AirCursor-Setup.exe
+
+Installed copies check `latest.json` on the newest release shortly after starting and every two hours, then offer "Install update and restart" in the tray menu and the setup window. Updates are signed with Air Cursor's update key: the public half is in `tauri.conf.json`, and the private key and its password are the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Without them a release still builds, just without `latest.json`.
+
+To ship a new version: bump `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push a tag such as `v0.6.1`.
+
 ## Build
 
 Needs [Rust](https://rustup.rs), Node.js 20+, and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).

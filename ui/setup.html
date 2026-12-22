@@ -7,6 +7,13 @@
 </head>
 <body>
 <main>
+  <div class="group update" id="update" role="status" hidden>
+    <div class="item">
+      <div class="txt"><b id="updTitle">Air Cursor is ready to update</b><small id="updMsg">The new version installs in a few seconds, then Air Cursor opens again.</small>
+        <div class="meter" id="updBarWrap" hidden><div class="bar" id="updBar"></div></div></div>
+      <button class="primary" id="updBtn">Update and restart</button>
+    </div>
+  </div>
   <!-- 1. Gestures -->
   <section data-step="0">
     <h1>Control your computer with your hand</h1>
@@ -88,7 +95,7 @@
     <div class="group">
       <label class="item switch"><span class="txt"><b>Hide Air Cursor in screen shares</b><small>The pill and this window won't show in screen shares or recordings.</small></span><input type="checkbox" role="switch" id="hide" checked><span class="sw" aria-hidden="true"></span></label>
     </div>
-    <p class="footnote">Air Cursor <span id="ver"></span></p>
+    <p class="footnote">Air Cursor <span id="ver"></span> · <button class="link" id="checkBtn">Check for updates</button></p>
   </section>
 
   <footer>
