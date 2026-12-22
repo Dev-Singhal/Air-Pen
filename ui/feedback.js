@@ -3,7 +3,17 @@
 // a short hint for each swipe, and the two hands while zooming.
 // Positions arrive in 0..1 of the screen.
 
-const ACCENT = '#FFD23F';
+// Colours follow Apple's HIG system colours and the Windows light/dark setting:
+// system blue for anything active, a HUD material for labels. The cursor ring itself
+// stays white with a dark shadow, like the system pointer, so it shows on any content.
+const SCHEMES = {
+  dark:  { accent: '#0091FF', red: '#FF4245', hud: 'rgba(36,36,38,0.86)', hudEdge: 'rgba(255,255,255,0.10)', label: 'rgba(255,255,255,0.88)', errLabel: '#FF6165' },
+  light: { accent: '#0088FF', red: '#FF383C', hud: 'rgba(246,246,246,0.92)', hudEdge: 'rgba(0,0,0,0.10)', label: 'rgba(0,0,0,0.85)', errLabel: '#E9152D' },
+};
+const darkQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+const motionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+const scheme = () => SCHEMES[!darkQuery || darkQuery.matches ? 'dark' : 'light'];
+const FONT = '600 13px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
 const lerp = (a, b, t) => a + (b - a) * t;
 
 const LOOK = {
@@ -90,7 +100,7 @@ export class Feedback {
   }
 
   drawRing(ctx, now) {
-    const g = this.ring;
+    const g = this.ring, S = scheme(), ACCENT = S.accent, still = motionQuery?.matches;
     if (g.alpha < 0.02) return;
     const x = g.x * this.w, y = g.y * this.h;
     ctx.save();
@@ -112,7 +122,7 @@ export class Feedback {
       ctx.strokeStyle = g.armed > 0.5 ? ACCENT : '#fff';
       ctx.lineWidth = 2.4;
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      const d = g.r + 14 + 3 * Math.sin(now / 260) * g.armed;
+      const d = g.r + 14 + (still ? 0 : 3 * Math.sin(now / 260) * g.armed);
       chevron(ctx, x - d, y, 'left', 7);
       chevron(ctx, x + d, y, 'right', 7);
       chevron(ctx, x, y + d, 'down', 7);
@@ -123,8 +133,9 @@ export class Feedback {
       const tx = x + g.r + 18, th = 64;
       ctx.globalAlpha = g.alpha * g.scroll;
       ctx.shadowBlur = 6;
-      ctx.fillStyle = 'rgba(16,17,20,0.85)';
+      ctx.fillStyle = S.hud;
       roundRect(ctx, tx - 9, y - th / 2, 18, th, 9); ctx.fill();
+      ctx.strokeStyle = S.hudEdge; ctx.lineWidth = 0.5; ctx.stroke();
       ctx.shadowBlur = 0;
       ctx.save();
       roundRect(ctx, tx - 9, y - th / 2, 18, th, 9); ctx.clip();
@@ -139,6 +150,7 @@ export class Feedback {
   }
 
   drawRipples(ctx, now) {
+    const ACCENT = scheme().accent;
     this.ripples = this.ripples.filter(r => now - r.t < 380);
     for (const r of this.ripples) {
       const t = (now - r.t) / 380;
@@ -155,6 +167,7 @@ export class Feedback {
     const z = this.state.zoom;
     this.zoomPulse = this.zoomPulse.filter(p => now - p.t < 300);
     if (!z || this.state.mode !== 'zooming') return;
+    const S = scheme(), ACCENT = S.accent;
     const ax = z.a.x * this.w, ay = z.a.y * this.h, bx = z.b.x * this.w, by = z.b.y * this.h;
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.5)';
@@ -169,8 +182,9 @@ export class Feedback {
     // Zoom badge between the hands; it pops on each notch.
     const pulse = this.zoomPulse.length ? 1 - (now - this.zoomPulse[this.zoomPulse.length - 1].t) / 300 : 0;
     const mx = (ax + bx) / 2, my = (ay + by) / 2, r = 16 + 5 * pulse;
-    ctx.fillStyle = 'rgba(16,17,20,0.88)';
+    ctx.fillStyle = S.hud;
     ctx.beginPath(); ctx.arc(mx, my, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = S.hudEdge; ctx.lineWidth = 0.5; ctx.stroke();
     ctx.shadowBlur = 0;
     ctx.strokeStyle = ACCENT; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(mx - 6, my); ctx.lineTo(mx + 6, my);
@@ -180,28 +194,28 @@ export class Feedback {
   }
 
   drawToasts(ctx, now) {
-    const LIFE = 900;
+    const LIFE = 900, S = scheme(), ACCENT = S.accent;
     this.toasts = this.toasts.filter(t => now - t.t < LIFE);
     for (const t of this.toasts) {
       const age = (now - t.t) / LIFE;
       const a = age < 0.15 ? age / 0.15 : age > 0.7 ? (1 - age) / 0.3 : 1;
-      const x = t.x * this.w, y = t.y * this.h - 54 - 10 * easeOut(Math.min(1, age * 2));
+      const x = t.x * this.w, y = t.y * this.h - 54 - (motionQuery?.matches ? 0 : 8 * easeOut(Math.min(1, age * 2)));
       ctx.save();
       ctx.globalAlpha = a;
-      ctx.font = '600 14px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.font = FONT;
       const tw = ctx.measureText(t.text).width, pad = 12, gw = t.glyph ? 22 : 0;
-      const bw = tw + pad * 2 + gw, bh = 34;
-      ctx.fillStyle = 'rgba(16,17,20,0.9)';
+      const bw = tw + pad * 2 + gw, bh = 32;
+      ctx.fillStyle = S.hud;
       ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 10;
       roundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, bh / 2); ctx.fill();
       ctx.shadowBlur = 0;
-      ctx.strokeStyle = t.error ? 'rgba(255,77,94,0.7)' : 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1;
+      ctx.strokeStyle = t.error ? S.red : S.hudEdge; ctx.lineWidth = t.error ? 1 : 0.5;
       roundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, bh / 2); ctx.stroke();
       if (t.glyph) {
         ctx.strokeStyle = ACCENT; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
         chevron(ctx, x - bw / 2 + pad + 7, y, t.glyph, 6);
       }
-      ctx.fillStyle = t.error ? '#ff8a95' : '#f3f1ea';
+      ctx.fillStyle = t.error ? S.errLabel : S.label;
       ctx.textBaseline = 'middle';
       ctx.fillText(t.text, x - bw / 2 + pad + gw, y + 0.5);
       ctx.restore();

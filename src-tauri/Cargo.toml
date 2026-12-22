@@ -1,6 +1,6 @@
 [package]
 name = "air-cursor"
-version = "0.4.0"
+version = "0.5.0"
 license = "MIT"
 description = "Air Cursor — control your computer with hand gestures"
 authors = ["Dev Singhal"]

@@ -7,22 +7,17 @@
 </head>
 <body>
 <main>
-  <header>
-    <div class="brand"><span class="dot"></span>Air Cursor <span class="ver" id="ver"></span></div>
-    <ol class="steps" id="steps"><li></li><li></li><li></li><li></li><li></li></ol>
-  </header>
-
   <!-- 1. Gestures -->
   <section data-step="0">
     <h1>Control your computer with your hand</h1>
     <p class="lead">Air Cursor watches your hands through the webcam and turns them into a mouse. Everything runs on this computer: no video is saved or sent anywhere.</p>
-    <div class="gestures">
-      <figure><canvas data-pose="point"></canvas><figcaption><b>Point, thumb up</b>Move the cursor, like a finger gun. Relax your hand to leave it where it is.</figcaption></figure>
-      <figure><canvas data-pose="tap"></canvas><figcaption><b>Tap your thumb</b>Press it down against your hand and lift it: click.</figcaption></figure>
-      <figure><canvas data-pose="swipe"></canvas><figcaption><b>Open palm, rest, move</b>Up or down scrolls the page. Swipe left to go back, right to go forward.</figcaption></figure>
-      <figure><canvas data-pose="zoom"></canvas><figcaption><b>Pinch with both hands</b>Spread to zoom in, close to zoom out</figcaption></figure>
-    </div>
-    <p class="privacy">The camera runs only while Air Cursor is on. Turn it off any time with <span id="toggleKey">Alt + P</span>.</p>
+    <ul class="group gestures">
+      <li class="item"><canvas data-pose="point"></canvas><div class="txt"><b>Point, thumb up</b><small>Move the cursor, like a finger gun. Relax your hand to leave it where it is.</small></div></li>
+      <li class="item"><canvas data-pose="tap"></canvas><div class="txt"><b>Tap your thumb</b><small>Press it down against your hand and lift it to click.</small></div></li>
+      <li class="item"><canvas data-pose="swipe"></canvas><div class="txt"><b>Open palm, rest, then move</b><small>Up or down scrolls the page. Swipe left to go back, right to go forward.</small></div></li>
+      <li class="item"><canvas data-pose="zoom"></canvas><div class="txt"><b>Pinch with both hands</b><small>Spread them to zoom in, bring them together to zoom out.</small></div></li>
+    </ul>
+    <p class="footnote privacy">The camera runs only while Air Cursor is on. Turn it off any time with <span id="toggleKey">Alt + P</span>.</p>
   </section>
 
   <!-- 2. Camera -->
@@ -32,14 +27,14 @@
     <div class="stage"><canvas id="live"></canvas><div class="badge" id="liveMode">Camera off</div></div>
     <div class="row"><button class="primary" id="camOn">Turn on the camera</button><span class="note" id="fps"></span></div>
     <p class="note speed" id="speedTip"></p>
-    <div class="feel">
-      <span>Cursor feel</span>
-      <div class="seg" id="feel">
-        <button data-feel="responsive">Responsive</button>
-        <button data-feel="balanced">Balanced</button>
-        <button data-feel="steady">Steady</button>
+    <div class="group">
+      <div class="item"><div class="txt"><b>Cursor feel</b><small id="feelTip"></small></div>
+        <div class="seg" id="feel" role="radiogroup" aria-label="Cursor feel">
+          <button data-feel="responsive">Responsive</button>
+          <button data-feel="balanced">Balanced</button>
+          <button data-feel="steady">Steady</button>
+        </div>
       </div>
-      <small id="feelTip"></small>
     </div>
   </section>
 
@@ -47,7 +42,7 @@
   <section data-step="2" hidden>
     <h1>Set your control area</h1>
     <p class="lead">Pick a comfortable box in front of you. Small hand movements inside it reach the whole screen, so you never have to stretch.</p>
-    <div class="stage"><canvas id="calib"></canvas><div class="badge" id="calibMsg">Your current area is shown in yellow</div></div>
+    <div class="stage"><canvas id="calib"></canvas><div class="badge" id="calibMsg">Your current area is shown in blue</div></div>
     <div class="row">
       <button class="primary" id="calibStart">Calibrate</button>
       <button id="calibReset">Use the default</button>
@@ -59,41 +54,49 @@
   <section data-step="3" hidden>
     <h1>Double clap to turn it on or off</h1>
     <p class="lead">Clap twice, quickly, and Air Cursor turns on or off, even when your hands aren't in view. It listens only for the shape of a clap: nothing is recorded, saved or sent, and no speech is recognised.</p>
-    <label class="toggle"><input type="checkbox" id="clapOn"><span></span>Double clap to turn Air Cursor on or off<small>Uses the microphone while Air Cursor is running. Windows shows its microphone icon in the taskbar.</small></label>
-    <div class="clap" id="clapPanel">
-      <div class="meter"><div class="bar" id="clapBar"></div><div class="bg" id="clapBg"></div></div>
-      <div class="clapStatus" id="clapStatus">Clap twice to try it</div>
-      <div class="feel">
-        <span>Sensitivity</span>
-        <div class="seg" id="clapSens">
+    <div class="group">
+      <label class="item switch"><span class="txt"><b>Double clap to turn Air Cursor on or off</b><small>Uses the microphone while Air Cursor is running. Windows shows its microphone icon in the taskbar.</small></span><input type="checkbox" role="switch" id="clapOn"><span class="sw" aria-hidden="true"></span></label>
+    </div>
+    <div class="group clap" id="clapPanel">
+      <div class="item stack">
+        <div class="clapStatus" id="clapStatus">Clap twice to try it</div>
+        <div class="meter" aria-hidden="true"><div class="bar" id="clapBar"></div><div class="bg" id="clapBg"></div></div>
+      </div>
+      <div class="item"><div class="txt"><b>Sensitivity</b><small id="clapSensTip"></small></div>
+        <div class="seg" id="clapSens" role="radiogroup" aria-label="Clap sensitivity">
           <button data-s="low">Low</button>
           <button data-s="medium">Medium</button>
           <button data-s="high">High</button>
         </div>
-        <small id="clapSensTip"></small>
       </div>
     </div>
     <p class="note" id="clapErr"></p>
-    <p class="note" id="clapCost"></p>
+    <p class="footnote" id="clapCost"></p>
   </section>
 
   <!-- 5. Good to know -->
   <section data-step="4" hidden>
     <h1>Good to know</h1>
-    <ul class="tips">
-      <li><b>Relax your hand to stop.</b> The cursor only moves while you point, so you can rest your hand anywhere without the cursor drifting.</li>
-      <li><b>Clicks are quick taps.</b> The cursor holds still while your thumb is down, so it clicks where you aimed. Keeping your thumb tucked in never clicks: lift it first, then tap.</li>
-      <li><b>The palm waits until it's still.</b> Open your palm and hold it still for a moment (the arrows light up yellow), then move it. Raising or lowering your hand never scrolls by accident.</li>
-      <li><b>Scrolling a long page?</b> Close your hand, move it back, open it again and keep going, like lifting a mouse to reposition it.</li>
-      <li><b>Your mouse and trackpad keep working</b> the whole time. Turn Air Cursor off any time with <span id="toggleKey2">Alt + P</span>.</li>
-      <li><b>Apps running as administrator</b> (some installers and settings windows) can't be controlled by gestures. That's a Windows rule.</li>
+    <ul class="group tips">
+      <li class="item"><div class="txt"><b>Relax your hand to stop</b><small>The cursor only moves while you point, so you can rest your hand anywhere without the cursor drifting.</small></div></li>
+      <li class="item"><div class="txt"><b>Clicks are quick taps</b><small>The cursor holds still while your thumb is down, so it clicks where you aimed. Keeping your thumb tucked in never clicks: lift it first, then tap.</small></div></li>
+      <li class="item"><div class="txt"><b>The palm waits until it's still</b><small>Open your palm and hold it still for a moment until the arrows turn blue, then move it. Raising or lowering your hand never scrolls by accident.</small></div></li>
+      <li class="item"><div class="txt"><b>Scrolling a long page</b><small>Close your hand, move it back, open it again and keep going, like lifting a mouse to reposition it.</small></div></li>
+      <li class="item"><div class="txt"><b>Your mouse and trackpad keep working</b><small>Turn Air Cursor off any time with <span id="toggleKey2">Alt + P</span>.</small></div></li>
+      <li class="item"><div class="txt"><b>Apps running as administrator</b><small>Some installers and settings windows can't be controlled by gestures. That's a Windows rule.</small></div></li>
     </ul>
-    <label class="toggle"><input type="checkbox" id="hide" checked><span></span>Hide the Air Cursor controls in screen shares<small>The pill and this window won't show in screen shares or recordings.</small></label>
+    <div class="group">
+      <label class="item switch"><span class="txt"><b>Hide Air Cursor in screen shares</b><small>The pill and this window won't show in screen shares or recordings.</small></span><input type="checkbox" role="switch" id="hide" checked><span class="sw" aria-hidden="true"></span></label>
+    </div>
+    <p class="footnote">Air Cursor <span id="ver"></span></p>
   </section>
 
   <footer>
-    <button id="back">Back</button>
-    <button class="primary" id="next">Next</button>
+    <ol class="steps" id="steps" aria-label="Setup progress"><li></li><li></li><li></li><li></li><li></li></ol>
+    <div class="actions">
+      <button id="back">Back</button>
+      <button class="primary" id="next">Continue</button>
+    </div>
   </footer>
 </main>
 <script type="module" src="setup.js"></script>

@@ -14,6 +14,13 @@ const MODE_WORDS = { lost: 'No hand in view', ready: 'Hand found: relaxed', poin
 
 let step = 0, last = null, enabled = false;
 
+// Colours come from theme.css, so they follow light/dark and increased contrast.
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+let C = {};
+function readColors() { C = { label: css('--label'), accent: css('--accent') }; }
+readColors();
+for (const q of ['(prefers-color-scheme: dark)', '(prefers-contrast: more)']) matchMedia(q).addEventListener('change', readColors);
+
 function fit(canvas) {
   const dpr = window.devicePixelRatio || 1, r = canvas.getBoundingClientRect();
   if (canvas.width !== Math.round(r.width * dpr)) { canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr); }
@@ -22,7 +29,7 @@ function fit(canvas) {
 }
 
 /** Draws a hand skeleton, mirrored like a selfie. `map` turns camera coords into canvas px. */
-function drawHand(ctx, lm, map, { color = '#f3f1ea', pen = null, penColor = '#ffd23f' } = {}) {
+function drawHand(ctx, lm, map, { color = '#fff', pen = null, penColor = C.accent } = {}) {
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.strokeStyle = color; ctx.globalAlpha = 0.85; ctx.lineWidth = 2.2;
   ctx.beginPath();
@@ -31,7 +38,7 @@ function drawHand(ctx, lm, map, { color = '#f3f1ea', pen = null, penColor = '#ff
   ctx.globalAlpha = 1; ctx.fillStyle = color;
   for (const p of lm) { const m = map(p); ctx.beginPath(); ctx.arc(m.x, m.y, 2, 0, Math.PI * 2); ctx.fill(); }
   if (pen) {
-    ctx.fillStyle = penColor; ctx.shadowColor = penColor; ctx.shadowBlur = 10;
+    ctx.fillStyle = penColor; ctx.shadowColor = penColor; ctx.shadowBlur = 6;
     ctx.beginPath(); ctx.arc(pen.x, pen.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
   }
 }
@@ -62,9 +69,9 @@ function drawPictograms(now) {
     if (pose === 'tap') pen = map(lm[4]); // highlight the thumb
     for (const other of extra) {
       const a = map(other[4]), b = map(other[8]);
-      drawHand(ctx, other, map, { pen: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } });
+      drawHand(ctx, other, map, { color: C.label, pen: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } });
     }
-    drawHand(ctx, lm, map, { pen, penColor: '#ffd23f' });
+    drawHand(ctx, lm, map, { color: C.label, pen });
   }
 }
 
@@ -75,17 +82,18 @@ function drawLive(canvasId, showBox) {
   const { ctx, w, h } = fit(c);
   ctx.clearRect(0, 0, w, h);
   // faint grid so an empty stage still reads as a camera view
-  ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)'; ctx.lineWidth = 1;
   for (let x = 0; x < w; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
   for (let y = 0; y < h; y += 32) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
   if (!last) return;
   if (showBox && last.box) {
     const b = last.box;
-    ctx.strokeStyle = '#ffd23f'; ctx.setLineDash([6, 6]); ctx.lineWidth = 1.5;
+    ctx.strokeStyle = C.accent; ctx.setLineDash([6, 6]); ctx.lineWidth = 1.5;
     ctx.strokeRect(b.x0 * w, b.y0 * h, (b.x1 - b.x0) * w, (b.y1 - b.y0) * h);
     ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(255,210,63,0.06)';
+    ctx.fillStyle = C.accent; ctx.globalAlpha = 0.1;
     ctx.fillRect(b.x0 * w, b.y0 * h, (b.x1 - b.x0) * w, (b.y1 - b.y0) * h);
+    ctx.globalAlpha = 1;
   }
   if (last.hands?.length) {
     const map = p => ({ x: (1 - p.x) * w, y: p.y * h });
@@ -116,7 +124,7 @@ const FEEL_TIPS = {
   steady: 'Steadiest, for small buttons. A touch more delay.',
 };
 function paintFeel(feel) {
-  for (const b of document.querySelectorAll('#feel button')) b.classList.toggle('on', b.dataset.feel === feel);
+  for (const b of document.querySelectorAll('#feel button')) { const on = b.dataset.feel === feel; b.classList.toggle('on', on); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', on); }
   $('feelTip').textContent = FEEL_TIPS[feel] || '';
 }
 for (const b of document.querySelectorAll('#feel button')) b.onclick = () => { paintFeel(b.dataset.feel); toPill({ feel: b.dataset.feel }); };
@@ -138,7 +146,7 @@ function clapStatus(text, kind = '') {
 function paintClap(on, sens) {
   $('clapOn').checked = !!on;
   $('clapPanel').classList.toggle('off', !on);
-  for (const b of document.querySelectorAll('#clapSens button')) b.classList.toggle('on', b.dataset.s === sens);
+  for (const b of document.querySelectorAll('#clapSens button')) { const on = b.dataset.s === sens; b.classList.toggle('on', on); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', on); }
   $('clapSensTip').textContent = CLAP_TIPS[sens] || '';
 }
 let clapSens = 'medium';
@@ -178,7 +186,7 @@ function show(n) {
   sections.forEach((s, i) => { s.hidden = i !== step; });
   [...$('steps').children].forEach((li, i) => { li.className = i === step ? 'on' : i < step ? 'done' : ''; });
   $('back').disabled = step === 0;
-  $('next').textContent = step === sections.length - 1 ? 'Done' : 'Next';
+  $('next').textContent = step === sections.length - 1 ? 'Done' : 'Continue';
 }
 $('back').onclick = () => show(step - 1);
 $('next').onclick = () => {
@@ -223,7 +231,7 @@ if (T) {
     if (m.error) $('calibErr').textContent = m.error;
     if (m.step === 1) setBadge('calibMsg', 'Point at the top-left corner of your area and tap your thumb', true);
     if (m.step === 2) setBadge('calibMsg', 'Now point at the bottom-right corner and tap', true);
-    if (m.step === 'done') { last = last ? { ...last, box: m.box } : last; setBadge('calibMsg', 'Saved. Your area is shown in yellow', true); }
+    if (m.step === 'done') { last = last ? { ...last, box: m.box } : last; setBadge('calibMsg', 'Saved. Your area is shown in blue', true); }
   });
   T.event.listen('aircursor:settings', e => {
     const s = e.payload;

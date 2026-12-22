@@ -19,7 +19,7 @@ Control your computer with your hands, through your webcam. Point to move the cu
 
 **Double clap** (opt-in): two quick claps turn Air Cursor on or off, even when your hands aren't in view.
 
-The open palm waits until it has rested still for a moment; the arrows around the cursor light up yellow when it's ready. That way raising or lowering your hand never scrolls or swipes by accident.
+The open palm waits until it has rested still for a moment; the arrows around the cursor turn blue when it's ready. That way raising or lowering your hand never scrolls or swipes by accident.
 
 ## How it works
 
@@ -60,6 +60,15 @@ The microphone sound is checked in 128-sample blocks (about 3 ms) on the audio t
 3. **finished**: still down 90 ms after it began (a consonant like "t" is short too, but a vowel follows straight away).
 
 A **double clap** is two claps 0.12–0.7 s apart, of similar loudness, followed by no other sudden sound for 0.35 s, so applause and drum beats don't count. After a double clap, claps are ignored for a second. When Air Cursor is off, a double clap is also ignored if the keyboard or mouse was used in the second before (laptop keyboards sit next to the mic). Setup shows a live meter, what it heard, and what checking costs on your computer (measured: a tiny fraction of one processor core).
+
+## Look and feel
+
+The interface follows Apple's [Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines) for macOS. All colours and type live in `ui/theme.css`:
+
+- HIG system colours (2025 values), with light, dark and increased-contrast versions. The app follows the Windows light/dark setting. System blue marks anything active.
+- macOS text styles: 13 px body, 26 px bold titles. SF Pro is licensed for Apple platforms only, so on Windows the font stack uses Segoe UI Variable.
+- The pill and the on-screen hints use a HUD style: a translucent capsule with a hairline edge. The setup window uses grouped rows with switches and segmented controls, like System Settings.
+- Respects Reduce Motion and shows a visible focus ring for keyboard use.
 
 ## Build
 
