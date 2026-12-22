@@ -67,7 +67,7 @@ The interface follows Apple's [Human Interface Guidelines](https://developer.app
 
 - HIG system colours (2025 values), with light, dark and increased-contrast versions. The app follows the Windows light/dark setting. System blue marks anything active.
 - macOS text styles: 13 px body, 26 px bold titles. SF Pro is licensed for Apple platforms only, so on Windows the font stack uses Segoe UI Variable.
-- The pill is Liquid Glass: on Windows the desktop behind it is blurred by Windows itself (acrylic, in `src-tauri/src/glass.rs`) and the window is clipped to the capsule; the pill adds a light tint, a rim that catches the light on the side facing your hand, and an inner glow. It can be turned off in setup (Glass pill). On-screen hints and setup controls use the same glass rim and capsule shapes. The setup window uses grouped rows with switches and segmented controls, like System Settings.
+- The pill is Liquid Glass, drawn in CSS: a frosted tint, a rim that catches the light on the side facing your hand, and an inner glow. A real blur of the desktop behind it (Windows acrylic, `src-tauri/src/glass.rs`) is switched off for now: on Windows 11 it added a title bar to the borderless pill. On-screen hints and setup controls use the same glass rim and capsule shapes. The setup window uses grouped rows with switches and segmented controls, like System Settings.
 - Respects Reduce Motion and shows a visible focus ring for keyboard use.
 
 ## Download and updates

@@ -5,11 +5,18 @@
 //! backdrop (Windows 10 and 11), and the window is clipped to the pill's capsule shape so
 //! the blur doesn't show as a rectangle. The pill draws the rim, highlight and tint on top.
 //! If Windows can't do it, the pill falls back to a frosted look drawn in CSS.
+//!
+//! Turned off for now (NATIVE = false): on Windows 11 the acrylic backdrop on this
+//! undecorated window drew a title bar with caption buttons, and the capsule clip didn't
+//! apply. The pill uses the frosted CSS glass until this is reworked and tested.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::WebviewWindow;
 
 static ON: AtomicBool = AtomicBool::new(false);
+/// Native acrylic behind the pill. Off until it works with the borderless window.
+#[cfg(target_os = "windows")]
+const NATIVE: bool = false;
 
 pub fn is_on() -> bool {
     ON.load(Ordering::Relaxed)
@@ -19,9 +26,14 @@ pub fn is_on() -> bool {
 #[cfg(target_os = "windows")]
 pub fn set(win: &WebviewWindow, on: bool) -> bool {
     use windows_sys::Win32::Graphics::Gdi::SetWindowRgn;
+    let on = on && NATIVE;
     let Ok(hwnd) = win.hwnd() else { return false };
     let hwnd = hwnd.0 as windows_sys::Win32::Foundation::HWND;
     if !on {
+        // Only undo what was done: touching DWM on a plain window can add a frame too.
+        if !is_on() {
+            return false;
+        }
         let _ = window_vibrancy::clear_acrylic(win);
         unsafe { SetWindowRgn(hwnd, std::ptr::null_mut(), 1) };
         ON.store(false, Ordering::Relaxed);
