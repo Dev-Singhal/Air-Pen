@@ -1,6 +1,7 @@
 // Setup window: gesture guide, camera check, calibration, classroom tips.
 
 import { makeHand } from './sim-hand.js';
+import { ClapDetector } from './clap.js';
 
 const T = window.__TAURI__;
 const toPill = (msg) => T ? T.event.emitTo('pill', 'aircursor:setup', msg).catch(() => {}) : undefined;
@@ -120,6 +121,45 @@ function paintFeel(feel) {
 }
 for (const b of document.querySelectorAll('#feel button')) b.onclick = () => { paintFeel(b.dataset.feel); toPill({ feel: b.dataset.feel }); };
 
+// ---- clap control ----
+const CLAP_TIPS = {
+  low: 'Only loud, close claps. Best if you type a lot or the room is noisy.',
+  medium: 'Recommended for most rooms.',
+  high: 'Softer claps count too. Best for a quiet room or a quiet microphone.',
+};
+let clapFlashTimer = null;
+function clapStatus(text, kind = '') {
+  const el = $('clapStatus');
+  el.textContent = text;
+  el.className = `clapStatus flash ${kind}`;
+  clearTimeout(clapFlashTimer);
+  clapFlashTimer = setTimeout(() => { el.className = 'clapStatus'; el.textContent = 'Clap twice to try it'; }, 2600);
+}
+function paintClap(on, sens) {
+  $('clapOn').checked = !!on;
+  $('clapPanel').classList.toggle('off', !on);
+  for (const b of document.querySelectorAll('#clapSens button')) b.classList.toggle('on', b.dataset.s === sens);
+  $('clapSensTip').textContent = CLAP_TIPS[sens] || '';
+}
+let clapSens = 'medium';
+$('clapOn').onchange = e => { $('clapErr').textContent = ''; paintClap(e.target.checked, clapSens); toPill({ clap: e.target.checked }); };
+for (const b of document.querySelectorAll('#clapSens button')) b.onclick = () => { clapSens = b.dataset.s; paintClap($('clapOn').checked, clapSens); toPill({ clapSensitivity: clapSens }); };
+const dbToPct = d => Math.max(0, Math.min(100, (d + 70) / 70 * 100)); // -70 dB .. 0 dB
+
+/** Measures what the clap detector costs on this computer: checks 10 s of sound and times it. */
+function measureClapCost() {
+  const sr = 48000, n = sr * 10, buf = new Float32Array(n);
+  let s = 7;
+  for (let i = 0; i < n; i++) { s = (s * 16807) % 2147483647; buf[i] = (s / 2147483647 - 0.5) * 0.02; }
+  const d = new ClapDetector(sr);
+  const t0 = performance.now();
+  for (let i = 0; i + 128 <= n; i += 128) d.process(buf.subarray(i, i + 128));
+  const share = (performance.now() - t0) / 10000 * 100;
+  const shown = share < 0.01 ? 'less than 0.01 %' : `about ${share.toFixed(share < 0.1 ? 3 : 2)} %`;
+  $('clapCost').textContent = `On this laptop, checking for claps uses ${shown} of one processor core (measured just now).`;
+}
+setTimeout(measureClapCost, 300);
+
 function setBadge(id, text, live) { const b = $(id); b.textContent = text; b.classList.toggle('live', !!live); }
 
 function loop(now) {
@@ -134,6 +174,7 @@ requestAnimationFrame(loop);
 const sections = [...document.querySelectorAll('section')];
 function show(n) {
   step = Math.max(0, Math.min(sections.length - 1, n));
+  toPill({ clapMeter: step === 3 }); // the live meter only while the clap step is showing
   sections.forEach((s, i) => { s.hidden = i !== step; });
   [...$('steps').children].forEach((li, i) => { li.className = i === step ? 'on' : i < step ? 'done' : ''; });
   $('back').disabled = step === 0;
@@ -168,6 +209,15 @@ if (T) {
     paintSpeed(last);
   });
   T.event.listen('aircursor:pen-state', e => { enabled = !!e.payload; paintCam(); });
+  T.event.listen('aircursor:clap', e => {
+    const m = e.payload || {};
+    if (m.type === 'level') { $('clapBar').style.width = dbToPct(m.db) + '%'; $('clapBg').style.left = dbToPct(m.bg) + '%'; }
+    if (m.type === 'clap') clapStatus('Clap heard');
+    if (m.type === 'double') clapStatus(`Double clap! Air Cursor turned ${enabled ? 'off' : 'on'}`, 'good');
+    if (m.type === 'burst') clapStatus('Too many claps in a row: that sounds like applause', 'warn');
+    if (m.type === 'ignored') clapStatus('Ignored: you used the keyboard or mouse just before', 'warn');
+    if (m.type === 'state') { paintClap(m.on, clapSens); if (m.error) $('clapErr').textContent = m.error; }
+  });
   T.event.listen('aircursor:calib', e => {
     const m = e.payload;
     if (m.error) $('calibErr').textContent = m.error;
@@ -180,6 +230,8 @@ if (T) {
     enabled = s.enabled; paintCam();
     $('hide').checked = s.hideFromCapture;
     paintFeel(s.feel || 'balanced');
+    clapSens = s.clapSensitivity || 'medium';
+    paintClap(s.clap, clapSens);
     paintKeys(s.labels);
     if (s.onboarded) show(0);
   });
@@ -188,5 +240,6 @@ if (T) {
 }
 
 paintFeel('balanced');
+paintClap(false, 'medium');
 paintKeys({ toggle: 'Alt + P' });
 show(0);

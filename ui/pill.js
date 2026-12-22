@@ -4,6 +4,7 @@
 import { createEngine, boxFromCorners, DEFAULTS } from './gestures.js';
 import { Tracker, cameraProblem } from './tracker.js';
 import { makeHand, jitter } from './sim-hand.js';
+import { ClapListener } from './clap-listener.js';
 
 const T = window.__TAURI__;
 const invoke = (cmd, args) => T ? T.core.invoke(cmd, args).catch(e => console.warn(cmd, e)) : Promise.resolve();
@@ -20,6 +21,7 @@ const read = k => { try { return JSON.parse(localStorage.getItem(k)) || null; } 
 const old = read('airpen.settings.v1') || {};
 const settings = {
   feel: 'balanced', box: old.box || DEFAULTS.box, hideFromCapture: old.hideFromCapture ?? true, onboarded: false,
+  clap: false, clapSensitivity: 'medium',
   ...(read(KEY) || {}),
 };
 const save = () => localStorage.setItem(KEY, JSON.stringify(settings));
@@ -209,6 +211,48 @@ async function simulate() {
   setStatus(pill.dataset.mode, 'Simulation done', `${labels.toggle} to stop`);
 }
 
+// ---- clap control: a double clap turns Air Cursor on or off ----
+const claps = new ClapListener();
+let clapMeter = false;
+
+async function onDoubleClap() {
+  // When Air Cursor is off, a "double clap" right after typing or using the mouse was probably
+  // two keystrokes (the keyboard sits next to the mic): ignore it.
+  if (!enabled && T) {
+    const ms = await T.core.invoke('ms_since_input').catch(() => Infinity);
+    if (ms < 1000) {
+      invoke('ui_log', { msg: `double clap ignored: keyboard or mouse used ${ms} ms ago` });
+      emitTo('setup', 'aircursor:clap', { type: 'ignored', reason: 'typing' });
+      return;
+    }
+  }
+  emitTo('setup', 'aircursor:clap', { type: 'double' });
+  await toggle();
+  claps.chime(enabled);
+}
+
+async function setClap(on) {
+  settings.clap = on; save();
+  if (!on) { claps.stop(); emitTo('setup', 'aircursor:clap', { type: 'state', on: false }); return; }
+  try {
+    await claps.start({
+      double: onDoubleClap,
+      clap: () => emitTo('setup', 'aircursor:clap', { type: 'clap' }),
+      burst: () => emitTo('setup', 'aircursor:clap', { type: 'burst' }),
+      level: e => emitTo('setup', 'aircursor:clap', { type: 'level', db: e.db, bg: e.bg }),
+    }, settings.clapSensitivity);
+    claps.setMeter(clapMeter);
+    emitTo('setup', 'aircursor:clap', { type: 'state', on: true });
+  } catch (e) {
+    console.error(e);
+    settings.clap = false; save();
+    const n = e?.name || '';
+    const why = n === 'NotAllowedError' ? 'Microphone blocked. Allow it in Windows microphone settings.'
+      : n === 'NotFoundError' ? 'No microphone found.' : `Microphone unavailable (${e?.message || n || 'unknown error'}).`;
+    emitTo('setup', 'aircursor:clap', { type: 'state', on: false, error: why });
+  }
+}
+
 // ---- commands (hotkeys, tray, setup window) ----
 function command(cmd) {
   invoke('ui_log', { msg: `command ${cmd}` });
@@ -232,7 +276,10 @@ if (T) {
     if (m.hideFromCapture !== undefined) { settings.hideFromCapture = m.hideFromCapture; save(); invoke('set_hidden_from_capture', { hidden: m.hideFromCapture }); }
     if (m.onboarded) { settings.onboarded = true; save(); }
     if (m.feel) { settings.feel = m.feel; save(); engine.setFeel(m.feel); }
-    if (m.hello) emitTo('setup', 'aircursor:settings', { ...settings, enabled, labels });
+    if (m.clap !== undefined) setClap(m.clap);
+    if (m.clapSensitivity) { settings.clapSensitivity = m.clapSensitivity; save(); claps.setSensitivity(m.clapSensitivity); }
+    if (m.clapMeter !== undefined) { clapMeter = m.clapMeter; claps.setMeter(clapMeter); }
+    if (m.hello) emitTo('setup', 'aircursor:settings', { ...settings, enabled, labels, clapRunning: claps.running });
   });
   invoke('hotkey_labels').then(list => {
     if (Array.isArray(list)) for (const [name, label] of list) labels[name] = label;
@@ -240,6 +287,7 @@ if (T) {
   });
   invoke('set_hidden_from_capture', { hidden: settings.hideFromCapture });
   if (!settings.onboarded) invoke('open_setup');
+  if (settings.clap) setClap(true);
 }
 
 window.addEventListener('beforeunload', letGo);

@@ -36,13 +36,19 @@ struct AppState {
     pen_item: Mutex<Option<CheckMenuItem<Wry>>>,
 }
 
-/// Only our own windows can ask for the camera, and only the camera.
-fn camera_only(_: tauri::Webview<Wry>, kind: PermissionKind) -> PermissionResponse {
+/// Only the pill asks for devices: the camera (hand tracking) and the microphone (clap
+/// control, when switched on). Nothing else is allowed.
+fn camera_and_mic(_: tauri::Webview<Wry>, kind: PermissionKind) -> PermissionResponse {
     match kind {
-        PermissionKind::Camera => PermissionResponse::Allow,
+        PermissionKind::Camera | PermissionKind::Microphone => PermissionResponse::Allow,
         _ => PermissionResponse::Deny,
     }
 }
+
+/// WebView2 settings shared by every window (they must match, or WebView2 refuses to open the
+/// second window). Audio may start without a click, so clap control works in the background;
+/// the rest are WebView2's defaults, kept.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 
 /// Cover the primary display. One pixel short in height: Windows treats a borderless window
 /// that exactly covers the screen as a full-screen app (the taskbar hides, notifications pause).
@@ -162,6 +168,11 @@ fn nav_back() -> Result<(), String> {
 }
 
 #[tauri::command]
+fn ms_since_input() -> u64 {
+    input::ms_since_input()
+}
+
+#[tauri::command]
 fn nav_forward() -> Result<(), String> {
     input::forward()
 }
@@ -250,6 +261,7 @@ fn build_windows(app: &AppHandle) -> tauri::Result<()> {
         .visible(false)
         .visible_on_all_workspaces(true)
         .content_protected(false)
+        .additional_browser_args(BROWSER_ARGS)
         .build()?;
     // Click-through is set again every time the overlay is shown (see set_pen). GTK can only
     // apply it to a window that has been shown, so on Linux it waits until then.
@@ -270,7 +282,8 @@ fn build_windows(app: &AppHandle) -> tauri::Result<()> {
         .focused(false)
         .visible_on_all_workspaces(true)
         .content_protected(true)
-        .on_permission_request(camera_only)
+        .on_permission_request(camera_and_mic)
+        .additional_browser_args(BROWSER_ARGS)
         .build()?;
     place_pill(app, &pill);
 
@@ -281,6 +294,7 @@ fn build_windows(app: &AppHandle) -> tauri::Result<()> {
         .center()
         .visible(false)
         .content_protected(true)
+        .additional_browser_args(BROWSER_ARGS)
         .build()?;
     Ok(())
 }
@@ -340,6 +354,7 @@ fn main() {
             nav_zoom,
             nav_back,
             nav_forward,
+            ms_since_input,
             nav_scroll,
             quit
         ])

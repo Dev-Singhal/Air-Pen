@@ -15,6 +15,16 @@ header { display: flex; align-items: center; justify-content: space-between; mar
 .seg { display: inline-flex; background: rgba(255,255,255,0.05); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; justify-self: start; }
 .seg button { border: 0; background: none; padding: 5px 12px; border-radius: 7px; font-size: 13px; color: var(--muted); }
 .seg button.on { background: rgba(255,255,255,0.12); color: var(--text); }
+.clap { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.clap.off { opacity: 0.45; pointer-events: none; }
+.meter { position: relative; height: 10px; border-radius: 6px; background: rgba(255,255,255,0.06); overflow: hidden; }
+.meter .bar { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, #3ddc97, var(--chalk)); border-radius: 6px; transition: width 0.06s linear; }
+.meter .bg { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,0.5); left: 0; }
+.clapStatus { margin: 12px 0 4px; font-weight: 600; transition: color 0.2s; }
+.clapStatus.flash { animation: pop 0.45s var(--spring); }
+.clapStatus.good { color: var(--ok); }
+.clapStatus.warn { color: var(--chalk); }
+@keyframes pop { 40% { transform: scale(1.06); } }
 .brand .ver { color: var(--muted); font-weight: 400; font-size: 12px; }
 .speed { margin: 8px 0 0; max-width: 52ch; }
 .speed.warn { color: var(--chalk); }

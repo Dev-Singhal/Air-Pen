@@ -86,6 +86,12 @@ pub fn forward() -> Result<(), String> {
     platform::alt_arrow(true)
 }
 
+/// Milliseconds since the last keyboard or mouse input on this computer (any app). Used to
+/// ignore "claps" that were really keystrokes: laptop keyboards sit right next to the mic.
+pub fn ms_since_input() -> u64 {
+    platform::ms_since_input()
+}
+
 /// Scroll by `delta` wheel units (120 = one notch; positive = up). Smaller pieces give smooth
 /// scrolling in apps that support it (browsers, Office, most modern apps).
 pub fn scroll(delta: i32) -> Result<(), String> {
@@ -95,12 +101,21 @@ pub fn scroll(delta: i32) -> Result<(), String> {
 #[cfg(windows)]
 mod platform {
     use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+        GetLastInputInfo, LASTINPUTINFO, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
         MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_MENU,
         VK_RIGHT,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos, WHEEL_DELTA};
+
+    pub fn ms_since_input() -> u64 {
+        let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        if unsafe { GetLastInputInfo(&mut info) } == 0 {
+            return u64::MAX;
+        }
+        unsafe { GetTickCount() }.wrapping_sub(info.dwTime) as u64
+    }
 
     pub fn cursor() -> Option<(i32, i32)> {
         let mut p = POINT { x: 0, y: 0 };
@@ -167,6 +182,9 @@ mod platform {
 #[cfg(not(windows))]
 mod platform {
     const NOT_YET: &str = "Gesture control works on Windows for now";
+    pub fn ms_since_input() -> u64 {
+        u64::MAX
+    }
     pub fn cursor() -> Option<(i32, i32)> {
         None
     }

@@ -100,6 +100,14 @@ test('opening the hand from a tucked-thumb point never clicks (the thumb lifts a
   assert.equal(types(r2).length, 0, 'fist then point');
 });
 
+test('clapping in view (two open palms meeting) never swipes or scrolls', () => {
+  const e = createEngine();
+  let r = run(e, repeat(10, () => [H('palm', 0.3, 0.45), H('palm', 0.7, 0.45)]));     // hands apart, still
+  r = run(e, [...repeat(4, i => [H('palm', 0.3 + (i + 1) * 0.045, 0.45), H('palm', 0.7 - (i + 1) * 0.045, 0.45)]),
+    ...repeat(4, i => [H('palm', 0.48 - (i + 1) * 0.045, 0.45), H('palm', 0.52 + (i + 1) * 0.045, 0.45)])], r.t);
+  assert.equal(types(r).length, 0);
+});
+
 test('a single-hand pinch no longer clicks', () => {
   const e = createEngine();
   const r = run(e, [...repeat(4, () => G()), ...repeat(4, () => H('pinch')), ...repeat(4, () => G())]);

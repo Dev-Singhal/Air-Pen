@@ -391,7 +391,12 @@ export function createEngine(options = {}) {
 
       if (mode === 'pointing' || mode === 'tapping') thumbTaps(s, tMs, events);
       else thumbDown = false;
-      if (mode === 'palm' && palm) swipes(s, tMs, aspect, events);
+      if (mode === 'palm' && palm) {
+        // Two hands in view (clapping, for instance): no swipes or scrolling, so clapping to
+        // turn Air Cursor off never also goes back, forward or scrolls the page.
+        if (slots[0].lm && slots[1].lm) { palm.armed = false; palm.stillSince = null; palm.scrolling = false; }
+        else swipes(s, tMs, aspect, events);
+      }
 
       return out(events, { raw: s.a });
     },

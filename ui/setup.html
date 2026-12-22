@@ -9,7 +9,7 @@
 <main>
   <header>
     <div class="brand"><span class="dot"></span>Air Cursor <span class="ver" id="ver"></span></div>
-    <ol class="steps" id="steps"><li></li><li></li><li></li><li></li></ol>
+    <ol class="steps" id="steps"><li></li><li></li><li></li><li></li><li></li></ol>
   </header>
 
   <!-- 1. Gestures -->
@@ -55,8 +55,30 @@
     </div>
   </section>
 
-  <!-- 4. In class -->
+  <!-- 4. Clap control -->
   <section data-step="3" hidden>
+    <h1>Double clap to turn it on or off</h1>
+    <p class="lead">Clap twice, quickly, and Air Cursor turns on or off, even when your hands aren't in view. It listens only for the shape of a clap: nothing is recorded, saved or sent, and no speech is recognised.</p>
+    <label class="toggle"><input type="checkbox" id="clapOn"><span></span>Double clap to turn Air Cursor on or off<small>Uses the microphone while Air Cursor is running. Windows shows its microphone icon in the taskbar.</small></label>
+    <div class="clap" id="clapPanel">
+      <div class="meter"><div class="bar" id="clapBar"></div><div class="bg" id="clapBg"></div></div>
+      <div class="clapStatus" id="clapStatus">Clap twice to try it</div>
+      <div class="feel">
+        <span>Sensitivity</span>
+        <div class="seg" id="clapSens">
+          <button data-s="low">Low</button>
+          <button data-s="medium">Medium</button>
+          <button data-s="high">High</button>
+        </div>
+        <small id="clapSensTip"></small>
+      </div>
+    </div>
+    <p class="note" id="clapErr"></p>
+    <p class="note" id="clapCost"></p>
+  </section>
+
+  <!-- 5. Good to know -->
+  <section data-step="4" hidden>
     <h1>Good to know</h1>
     <ul class="tips">
       <li><b>Relax your hand to stop.</b> The cursor only moves while you point, so you can rest your hand anywhere without the cursor drifting.</li>

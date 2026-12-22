@@ -4,7 +4,7 @@ Control your computer with your hands, through your webcam. Point to move the cu
 
 - Windows (Mac later). Hand tracking runs on your computer (Google MediaPipe); no video is saved or sent anywhere
 - Your mouse and trackpad keep working the whole time
-- **Alt + P** turns it on and off
+- **Alt + P** turns it on and off, or **double clap** (optional, switch it on in setup)
 
 ## Gestures
 
@@ -17,6 +17,8 @@ Control your computer with your hands, through your webcam. Point to move the cu
 | **Open palm, rest, swipe right** | Forward (Alt + Right) |
 | **Pinch with both hands**, spread or close | Zoom in or out (Ctrl + mouse wheel) |
 
+**Double clap** (opt-in): two quick claps turn Air Cursor on or off, even when your hands aren't in view.
+
 The open palm waits until it has rested still for a moment; the arrows around the cursor light up yellow when it's ready. That way raising or lowering your hand never scrolls or swipes by accident.
 
 ## How it works
@@ -26,6 +28,7 @@ webcam ─▶ MediaPipe hand tracker (21 points per hand, up to 2 hands, on this
        ─▶ gesture engine: point / thumb tap / palm / two-hand zoom, smoothing   ui/gestures.js
        ─▶ actions on Windows: cursor, clicks, scrolling, keys               src-tauri/src/input.rs
        ─▶ feedback on screen: cursor ring, click ripple, scroll, zoom       ui/feedback.js
+microphone (optional) ─▶ double-clap detector on the audio thread       ui/clap.js, clap-worklet.js
 ```
 
 Three windows:
@@ -46,6 +49,17 @@ Design choices worth knowing:
 - **Zoom**: both hands pinching; one Ctrl + wheel notch per 12 % change in the distance between your hands. A fist is never a pinch.
 - **Control area**: a comfortable box in front of you (set in calibration) maps to the whole screen.
 - Windows doesn't let normal apps send input to apps running as administrator; gestures can't control those.
+- **Two hands in view pause swipes and scrolling**, so clapping in front of the camera never also goes back, forward or scrolls.
+
+### Double clap (`ui/clap.js`)
+
+The microphone sound is checked in 128-sample blocks (about 3 ms) on the audio thread and immediately discarded: nothing is recorded, saved or sent, and no speech is recognised. Each block is reduced to its loudness and peak. A clap is:
+
+1. **sudden and loud**: 17 dB above the room's background level (13 / 22 dB on high / low sensitivity) and 9 dB above the block before (speech and music swell up; claps don't);
+2. **short**: faded by 12 dB within 70 ms (speech and music hold their level);
+3. **finished**: still down 90 ms after it began (a consonant like "t" is short too, but a vowel follows straight away).
+
+A **double clap** is two claps 0.12–0.7 s apart, of similar loudness, followed by no other sudden sound for 0.35 s, so applause and drum beats don't count. After a double clap, claps are ignored for a second. When Air Cursor is off, a double clap is also ignored if the keyboard or mouse was used in the second before (laptop keyboards sit next to the mic). Setup shows a live meter, what it heard, and what checking costs on your computer (measured: a tiny fraction of one processor core).
 
 ## Build
 
@@ -63,6 +77,7 @@ Pushing to GitHub builds the Windows installer automatically (`.github/workflows
 
 ## Test without a camera
 
+- `npm test` also runs the clap detector tests: double claps at different speeds and over background noise, and no trigger from single claps, slow claps, applause, speech with sharp consonants, typing or music with a beat.
 - `npm test` runs the gesture engine tests (point, thumb-tap click, double-click, cursor hold, scrolling, back/forward, accidental-gesture guards, two-hand zoom, dead zone) with simulated hands.
 - `ui/demo.html` (serve the `ui` folder, e.g. `npx serve ui`) shows the feedback with a simulated hand driven by your mouse.
 - `AIRPEN_SIM=1` when launching the app runs a short scripted sequence a few seconds after start.
