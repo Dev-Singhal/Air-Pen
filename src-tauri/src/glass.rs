@@ -53,10 +53,13 @@ pub fn set(win: &WebviewWindow, on: bool) -> bool {
 pub fn clip(win: &WebviewWindow) {
     use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
     let (Ok(hwnd), Ok(size)) = (win.hwnd(), win.inner_size()) else { return };
+    // The pill is drawn 14 px (logical) inside the window.
+    let m = (14.0 * win.scale_factor().unwrap_or(1.0)).round() as i32;
     let (w, h) = (size.width as i32, size.height as i32);
+    let (x0, y0, x1, y1) = (m, m, w - m + 1, h - m + 1);
     unsafe {
         // The window owns the region from here on; Windows frees it.
-        let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h);
+        let rgn = CreateRoundRectRgn(x0, y0, x1, y1, y1 - y0, y1 - y0);
         SetWindowRgn(hwnd.0 as windows_sys::Win32::Foundation::HWND, rgn, 1);
     }
 }
