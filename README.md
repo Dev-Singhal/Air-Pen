@@ -72,7 +72,7 @@ The interface follows Apple's [Human Interface Guidelines](https://developer.app
 
 ## Download and updates
 
-Website: https://air-cursor.vercel.app (the `website/` folder, deployed by Vercel on every push).
+Website: https://air-cursor-app.vercel.app (the `website/` folder, deployed by Vercel on every push).
 
 Tagged versions (`v0.6.0` and so on) publish a GitHub release with fixed names, so these links always give the newest version:
 
