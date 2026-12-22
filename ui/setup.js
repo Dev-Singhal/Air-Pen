@@ -204,6 +204,7 @@ $('camOn').onclick = () => toPill({ pen: enabled ? 'off' : 'on' });
 $('calibStart').onclick = () => { $('calibErr').textContent = ''; toPill({ calibrate: 'start' }); };
 $('calibReset').onclick = () => { $('calibErr').textContent = ''; toPill({ calibrate: 'reset' }); };
 $('hide').onchange = e => toPill({ hideFromCapture: e.target.checked });
+$('glass').onchange = e => toPill({ glass: e.target.checked });
 
 function paintKeys(labels = {}) {
   if (labels.toggle) for (const id of ['toggleKey', 'toggleKey2']) if ($(id)) $(id).textContent = labels.toggle;
@@ -268,6 +269,7 @@ if (T) {
     const s = e.payload;
     enabled = s.enabled; paintCam();
     $('hide').checked = s.hideFromCapture;
+    $('glass').checked = s.glass ?? true;
     paintFeel(s.feel || 'balanced');
     clapSens = s.clapSensitivity || 'medium';
     paintClap(s.clap, clapSens);

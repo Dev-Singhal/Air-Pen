@@ -43,23 +43,23 @@ section:not([hidden]) { animation: in 0.25s var(--ease); }
 .speed:empty { display: none; }
 .speed.warn { color: var(--orange); }
 
-/* ---- push buttons ---- */
-button { font: inherit; font-weight: 500; color: var(--label); background: var(--button); border: 0;
-  box-shadow: 0 0 0 0.5px var(--button-edge), 0 0.5px 1px rgba(0, 0, 0, 0.12);
-  border-radius: var(--r-control); height: 28px; padding: 0 14px; cursor: default; transition: filter 0.1s; }
-button:active { filter: brightness(0.92); }
-button.primary { background: var(--accent); color: var(--on-accent); box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.18); }
+/* ---- push buttons: Liquid Glass capsules ---- */
+button { font: inherit; font-weight: 500; color: var(--label); background: var(--glass); border: 0;
+  box-shadow: var(--glass-rim), var(--glass-lift); -webkit-backdrop-filter: blur(12px) saturate(1.6); backdrop-filter: blur(12px) saturate(1.6);
+  border-radius: 999px; height: 28px; padding: 0 16px; cursor: default; transition: transform 0.25s var(--spring), filter 0.1s; }
+button:active { transform: scale(0.97); filter: brightness(0.96); }
+button.primary { background: linear-gradient(to bottom, color-mix(in srgb, var(--accent) 82%, #fff), var(--accent) 55%);
+  color: var(--on-accent); box-shadow: var(--accent-glass), var(--glass-lift); }
 button[disabled] { opacity: 0.4; pointer-events: none; }
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; }
 
-/* ---- segmented control ---- */
-.seg { display: inline-flex; flex: none; background: var(--fill); border-radius: var(--r-control); padding: 2px; gap: 0; }
-.seg button { background: none; box-shadow: none; height: 22px; padding: 0 12px; border-radius: 4px;
-  font-size: 12px; color: var(--label); transition: background 0.15s var(--ease); }
-.seg button + button:not(.on) { box-shadow: -0.5px 0 0 var(--separator); }
-.seg button.on { background: var(--selected-segment); font-weight: 600;
-  box-shadow: 0 0 0 0.5px var(--button-edge), 0 1px 2px rgba(0, 0, 0, 0.12); }
-.seg button.on + button { box-shadow: none; }
+/* ---- segmented control: a recessed capsule with a glass thumb ---- */
+.seg { display: inline-flex; flex: none; background: var(--fill); border-radius: 999px; padding: 2px; gap: 0;
+  box-shadow: inset 0 0.5px 1.5px rgba(0, 0, 0, 0.12); }
+.seg button { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; height: 24px; padding: 0 12px;
+  border-radius: 999px; font-size: 12px; color: var(--label-2); transition: background 0.2s var(--ease), color 0.2s; }
+.seg button.on { background: var(--glass-strong); color: var(--label); font-weight: 600; box-shadow: var(--glass-rim), var(--glass-lift); }
+.seg button:active { transform: none; }
 
 /* ---- switch: label on the left, control on the right ---- */
 .switch { cursor: default; position: relative; }
@@ -67,8 +67,11 @@ button[disabled] { opacity: 0.4; pointer-events: none; }
 .switch .sw { width: 38px; height: 22px; flex: none; border-radius: 11px; background: var(--fill-2); position: relative;
   box-shadow: inset 0 0 0 0.5px var(--separator); transition: background 0.2s var(--ease); }
 .switch .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
-  background: #fff; box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.25), 0 2px 4px rgba(0, 0, 0, 0.12);
-  transition: transform 0.25s var(--spring); }
+  background: linear-gradient(to bottom, #fff, #f2f2f4); box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 0.5px 1px rgba(0, 0, 0, 0.25), 0 2px 5px rgba(0, 0, 0, 0.14);
+  transition: transform 0.25s var(--spring), width 0.2s var(--spring); }
+/* pressing stretches the knob, like iOS 26 */
+.switch:active .sw::after { width: 24px; }
+.switch input:checked + .sw:active::after, .switch:active input:checked + .sw::after { transform: translateX(10px); }
 .switch input:checked + .sw { background: var(--accent); }
 .switch input:checked + .sw::after { transform: translateX(16px); }
 .switch input:focus-visible + .sw { outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; }
@@ -98,5 +101,6 @@ footer { display: flex; align-items: center; justify-content: space-between; pad
 .update { margin-bottom: 18px; }
 .update[hidden] { display: none; }
 .update .meter { margin-top: 6px; }
-button.link { background: none; box-shadow: none; height: auto; padding: 0; font: inherit; color: var(--accent); }
+button.link { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; height: auto; padding: 0; border-radius: 0; font: inherit; color: var(--accent); }
+button.link:active { transform: none; }
 button.link:hover { text-decoration: underline; }

@@ -36,10 +36,23 @@ a:hover { text-decoration: underline; }
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 50%, transparent); outline-offset: 2px; border-radius: 6px; }
 .wrap { max-width: 980px; margin: 0 auto; padding: 0 22px; }
 
-/* nav */
-nav { position: sticky; top: 0; z-index: 10; backdrop-filter: saturate(1.8) blur(20px); -webkit-backdrop-filter: saturate(1.8) blur(20px);
-  background: color-mix(in srgb, var(--window) 78%, transparent); box-shadow: 0 .5px 0 var(--separator); }
-nav .wrap { display: flex; align-items: center; height: 52px; gap: 10px; }
+/* ---- Liquid Glass ----
+   A thin tint, a blur of what's behind, a rim lit from above and an inner glow. In Chromium
+   browsers the glass also bends what's behind it (the #lens SVG filter). */
+:root { --glass: rgba(255,255,255,.42); --rim-hi: rgba(255,255,255,.95); --rim-lo: rgba(255,255,255,.15); --glow: rgba(255,255,255,.5); --shade: rgba(0,0,0,.08); }
+@media (prefers-color-scheme: dark) { :root { --glass: rgba(30,30,32,.42); --rim-hi: rgba(255,255,255,.5); --rim-lo: rgba(255,255,255,.05); --glow: rgba(255,255,255,.1); --shade: rgba(0,0,0,.35); } }
+@media (prefers-contrast: more) { :root { --glass: var(--hud); } }
+.glass { position: relative; isolation: isolate; background: var(--glass);
+  -webkit-backdrop-filter: blur(16px) saturate(1.8); backdrop-filter: blur(16px) saturate(1.8);
+  box-shadow: inset 0 1px 1px var(--glow), inset 0 -1px 2px var(--shade), inset 0 0 16px var(--glow), 0 2px 6px rgba(0,0,0,.08), 0 10px 30px rgba(0,0,0,.10); }
+.lens .glass { backdrop-filter: url(#lens) blur(6px) saturate(1.8); }
+.glass::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: -1;
+  background: linear-gradient(160deg, var(--rim-hi), var(--rim-lo) 35%, var(--rim-lo) 65%, color-mix(in srgb, var(--rim-hi) 60%, transparent));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+
+/* nav: a floating glass capsule */
+nav.glass { position: sticky; top: 12px; z-index: 10; max-width: 720px; margin: 12px auto 0; border-radius: 999px; }
+nav .wrap { display: flex; align-items: center; height: 48px; gap: 12px; padding: 0 8px 0 14px; }
 nav img { width: 26px; height: 26px; }
 nav b { font-weight: 600; font-size: 17px; flex: 1; }
 nav a.small { font-size: 14px; }
@@ -48,8 +61,10 @@ nav a.small { font-size: 14px; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 22px; border-radius: 22px;
   font-size: 17px; font-weight: 500; background: var(--blue); color: #fff; }
 .btn:hover { text-decoration: none; filter: brightness(1.08); }
-.btn.quiet { background: var(--fill); color: var(--blue); }
-nav .btn { height: 30px; padding: 0 14px; font-size: 14px; border-radius: 15px; }
+.btn.quiet { background: var(--glass); color: var(--blue); box-shadow: inset 0 1px 1px var(--glow), inset 0 0 0 .5px var(--separator); }
+.btn:not(.quiet) { background: linear-gradient(to bottom, color-mix(in srgb, var(--blue) 80%, #fff), var(--blue) 55%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45), inset 0 -1px 1px rgba(0,0,0,.12), 0 2px 8px color-mix(in srgb, var(--blue) 35%, transparent); }
+nav .btn { height: 32px; padding: 0 16px; font-size: 14px; border-radius: 16px; }
 
 /* hero */
 .hero { text-align: center; padding: 48px 0 32px; }
@@ -77,8 +92,7 @@ h1 { font: 700 56px/1.07 var(--display); letter-spacing: -.02em; margin: 0 auto 
 .article { opacity: 0; pointer-events: none; }
 .article .hero-img { height: 150px; border-radius: 12px; background: linear-gradient(135deg, var(--page-soft), color-mix(in srgb, var(--blue) 25%, var(--page-soft))); margin: 14px 0; }
 .demo .pill { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); width: 300px; height: 50px; border-radius: 25px; z-index: 3;
-  display: flex; align-items: center; gap: 10px; padding: 0 6px; background: var(--hud); border: .5px solid var(--hud-edge);
-  box-shadow: 0 1px 2px rgba(0,0,0,.18), 0 6px 16px rgba(0,0,0,.18); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+  display: flex; align-items: center; gap: 10px; padding: 0 6px; }
 .pill .cam { width: 38px; height: 38px; border-radius: 50%; background: var(--fill); display: grid; place-items: center; flex: none;
   box-shadow: 0 0 0 2px var(--blue); }
 .pill .cam svg { width: 20px; height: 20px; color: var(--label-2); }
@@ -94,7 +108,7 @@ h1 { font: 700 56px/1.07 var(--display); letter-spacing: -.02em; margin: 0 auto 
 .ripple.go { animation: ripple .6s var(--ease); }
 @keyframes ripple { from { opacity: .9; transform: scale(.6); } to { opacity: 0; transform: scale(2.4); } }
 .toast { position: absolute; z-index: 4; left: 50%; top: 48%; transform: translate(-50%, -50%) scale(.96); padding: 8px 16px; border-radius: 18px;
-  background: var(--hud); border: .5px solid var(--hud-edge); font-size: 14px; font-weight: 600; opacity: 0; transition: opacity .25s, transform .25s; }
+  font-size: 14px; font-weight: 600; opacity: 0; transition: opacity .25s, transform .25s; }
 .toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 .dot { position: absolute; z-index: 4; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: var(--blue);
   box-shadow: 0 0 0 3px #fff, 0 2px 8px rgba(0,0,0,.35); opacity: 0; transition: left .9s var(--ease), top .9s var(--ease), opacity .2s; }
@@ -141,7 +155,14 @@ footer span { flex: 1; }
 </style>
 </head>
 <body>
-<nav><div class="wrap">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.006 0.01" numOctaves="2" seed="4" result="noise"/>
+    <feGaussianBlur in="noise" stdDeviation="3" result="soft"/>
+    <feDisplacementMap in="SourceGraphic" in2="soft" scale="34" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+<nav class="glass"><div class="wrap">
   <img src="img/icon.png" alt="" /><b>Air Cursor</b>
   <a class="small" href="#gestures">Gestures</a>
   <a class="btn" href="#download">Download</a>
@@ -158,7 +179,7 @@ footer span { flex: 1; }
 
   <div class="demo" aria-label="Animation: a hand steers the cursor, clicks a card, scrolls the page, goes back and zooms in" role="img">
     <div class="chrome"><i></i><i></i><i></i><div class="addr" id="addr">news.example.com</div></div>
-    <div class="pill" aria-hidden="true">
+    <div class="pill glass" aria-hidden="true">
       <div class="cam"><svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10m0-1V4.5a1.5 1.5 0 0 1 3 0V10m0-.5V6.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.6-2.2L4.3 14.6a1.5 1.5 0 0 1 2.3-2L9 15V11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
       <div><b id="pTitle">Pointing</b><span id="pHint">Move your hand to steer</span></div>
     </div>
@@ -175,7 +196,7 @@ footer span { flex: 1; }
     </div>
     <div class="ring" id="ring"></div><div class="ripple" id="ripple"></div>
     <div class="dot" id="dotA"></div><div class="dot" id="dotB"></div>
-    <div class="toast" id="toast">Back</div>
+    <div class="toast glass" id="toast">Back</div>
   </div>
 </div></header>
 
@@ -230,6 +251,9 @@ footer span { flex: 1; }
 </div></footer>
 
 <script>
+// Chromium bends light through the glass with an SVG filter; others get the plain blur.
+if (navigator.userAgentData) document.documentElement.classList.add('lens');
+
 // Put the right download first for this computer.
 (() => {
   const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';

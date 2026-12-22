@@ -102,6 +102,7 @@ function onFrame(hands, t, aspect) {
   } else {
     perform(f);
     emitTo('overlay', 'aircursor:frame', { mode: f.mode, x: f.x, y: f.y, events: f.events, palm: f.palm, zoom: f.zoom });
+    lightFrom(f.x, f.y);
   }
   if (setupOpen) emitTo('setup', 'aircursor:hand', { hands, mode: f.mode, raw: f.raw || null, box: engine.config.box, calib: calib?.step || 0, fps: tracker.fps, camFps: tracker.camFps, detectMs: Math.round(tracker.detectMs), delegate: tracker.delegate });
 
@@ -273,6 +274,7 @@ if (T) {
     if (m.calibrate === 'reset') resetCalibration();
     if (m.pen === 'on') start();
     if (m.pen === 'off') stop();
+    if (m.glass !== undefined) { settings.glass = m.glass; save(); applyGlass(); }
     if (m.hideFromCapture !== undefined) { settings.hideFromCapture = m.hideFromCapture; save(); invoke('set_hidden_from_capture', { hidden: m.hideFromCapture }); }
     if (m.onboarded) { settings.onboarded = true; save(); }
     if (m.feel) { settings.feel = m.feel; save(); engine.setFeel(m.feel); }
@@ -286,8 +288,26 @@ if (T) {
     if (!enabled) setStatus('off');
   });
   invoke('set_hidden_from_capture', { hidden: settings.hideFromCapture });
+  applyGlass();
   if (!settings.onboarded) invoke('open_setup');
   if (settings.clap) setClap(true);
+}
+
+// ---- Liquid Glass ----
+// Windows blurs the desktop behind the pill (see glass.rs); the pill only adds a light tint,
+// so the glass takes on the colour of what's behind it. Without it, a frosted CSS look.
+function applyGlass() {
+  const want = settings.glass ?? true;
+  invoke('set_glass', { on: want }).then(ok => document.documentElement.classList.toggle('native-glass', ok === true));
+}
+// The rim's highlight turns toward your hand, like light catching the edge of real glass.
+let lightAt = 0;
+function lightFrom(x, y) {
+  const now = performance.now();
+  if (now - lightAt < 50 || x == null) return;
+  lightAt = now;
+  const ang = Math.atan2(y - 0.04, x - 0.5) * 180 / Math.PI + 90;
+  document.documentElement.style.setProperty('--light', ang.toFixed(0) + 'deg');
 }
 
 window.addEventListener('beforeunload', letGo);

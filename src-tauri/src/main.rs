@@ -13,6 +13,7 @@
 //!
 //! The pill and setup window can be hidden from screen capture.
 
+mod glass;
 mod input;
 mod updates;
 
@@ -68,11 +69,18 @@ fn fit_overlay(app: &AppHandle) {
 /// Pill starts near the top centre of the primary display.
 fn place_pill(app: &AppHandle, pill: &WebviewWindow) {
     if let Ok(Some(m)) = app.primary_monitor() {
-        let size = pill.outer_size().unwrap_or(PhysicalSize::new(368, 80));
+        let size = pill.outer_size().unwrap_or(PhysicalSize::new(340, 52));
         let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
         let y = m.position().y + (m.size().height as f64 * 0.04) as i32;
         let _ = pill.set_position(PhysicalPosition::new(x, y));
     }
+}
+
+/// Liquid Glass for the pill: real blur of what's behind it (Windows), or off.
+/// Returns whether the native blur is on, so the pill can pick its tint.
+#[tauri::command]
+fn set_glass(app: AppHandle, on: bool) -> bool {
+    app.get_webview_window("pill").is_some_and(|w| glass::set(&w, on))
 }
 
 #[tauri::command]
@@ -277,7 +285,7 @@ fn build_windows(app: &AppHandle) -> tauri::Result<()> {
 
     let pill = WebviewWindowBuilder::new(app, "pill", WebviewUrl::App("index.html".into()))
         .title("Air Cursor")
-        .inner_size(368.0, 80.0)
+        .inner_size(340.0, 52.0)
         .transparent(true)
         .decorations(false)
         .shadow(false)
@@ -335,6 +343,14 @@ fn main() {
                 .build(),
         )
         .on_window_event(|window, event| {
+            // Keep the pill's glass clipped to its capsule when Windows rescales it.
+            if window.label() == "pill" && glass::is_on() {
+                if let tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } = event {
+                    if let Some(w) = window.app_handle().get_webview_window("pill") {
+                        glass::clip(&w);
+                    }
+                }
+            }
             // Closing the setup window only hides it; Air Cursor keeps running in the tray.
             if window.label() == "setup" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -364,6 +380,7 @@ fn main() {
             ms_since_input,
             nav_scroll,
             quit,
+            set_glass,
             updates::check_for_update,
             updates::pending_update,
             updates::install_update

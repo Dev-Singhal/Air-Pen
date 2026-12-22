@@ -7,11 +7,23 @@
 // system blue for anything active, a HUD material for labels. The cursor ring itself
 // stays white with a dark shadow, like the system pointer, so it shows on any content.
 const SCHEMES = {
-  dark:  { accent: '#0091FF', red: '#FF4245', hud: 'rgba(36,36,38,0.86)', hudEdge: 'rgba(255,255,255,0.10)', label: 'rgba(255,255,255,0.88)', errLabel: '#FF6165' },
-  light: { accent: '#0088FF', red: '#FF383C', hud: 'rgba(246,246,246,0.92)', hudEdge: 'rgba(0,0,0,0.10)', label: 'rgba(0,0,0,0.85)', errLabel: '#E9152D' },
+  dark:  { accent: '#0091FF', red: '#FF4245', hud: 'rgba(40,40,42,0.80)', rimHi: 'rgba(255,255,255,0.50)', rimLo: 'rgba(255,255,255,0.05)', sheen: 'rgba(255,255,255,0.10)', label: 'rgba(255,255,255,0.90)', errLabel: '#FF6165' },
+  light: { accent: '#0088FF', red: '#FF383C', hud: 'rgba(248,248,250,0.82)', rimHi: 'rgba(255,255,255,0.95)', rimLo: 'rgba(0,0,0,0.10)', sheen: 'rgba(255,255,255,0.55)', label: 'rgba(0,0,0,0.85)', errLabel: '#E9152D' },
 };
 const darkQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
 const motionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+// Liquid Glass edge for the current path: a rim lit from above and a sheen on the top half.
+function glassEdge(ctx, S, top, bottom, error = false) {
+  const g = ctx.createLinearGradient(0, top, 0, bottom);
+  g.addColorStop(0, S.rimHi); g.addColorStop(0.45, S.rimLo); g.addColorStop(1, S.rimLo);
+  ctx.save();
+  ctx.clip();
+  const sh = ctx.createLinearGradient(0, top, 0, (top + bottom) / 2);
+  sh.addColorStop(0, S.sheen); sh.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sh; ctx.fillRect(-1e4, top, 2e4, (bottom - top) / 2);
+  ctx.restore();
+  ctx.strokeStyle = error ? S.red : g; ctx.lineWidth = error ? 1.2 : 1; ctx.stroke();
+}
 const scheme = () => SCHEMES[!darkQuery || darkQuery.matches ? 'dark' : 'light'];
 const FONT = '600 13px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -135,8 +147,8 @@ export class Feedback {
       ctx.shadowBlur = 6;
       ctx.fillStyle = S.hud;
       roundRect(ctx, tx - 9, y - th / 2, 18, th, 9); ctx.fill();
-      ctx.strokeStyle = S.hudEdge; ctx.lineWidth = 0.5; ctx.stroke();
       ctx.shadowBlur = 0;
+      glassEdge(ctx, S, y - th / 2, y + th / 2);
       ctx.save();
       roundRect(ctx, tx - 9, y - th / 2, 18, th, 9); ctx.clip();
       ctx.strokeStyle = ACCENT; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -184,8 +196,8 @@ export class Feedback {
     const mx = (ax + bx) / 2, my = (ay + by) / 2, r = 16 + 5 * pulse;
     ctx.fillStyle = S.hud;
     ctx.beginPath(); ctx.arc(mx, my, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = S.hudEdge; ctx.lineWidth = 0.5; ctx.stroke();
     ctx.shadowBlur = 0;
+    glassEdge(ctx, S, my - r, my + r);
     ctx.strokeStyle = ACCENT; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(mx - 6, my); ctx.lineTo(mx + 6, my);
     if (z.level >= 0) { ctx.moveTo(mx, my - 6); ctx.lineTo(mx, my + 6); }
@@ -209,8 +221,8 @@ export class Feedback {
       ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 10;
       roundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, bh / 2); ctx.fill();
       ctx.shadowBlur = 0;
-      ctx.strokeStyle = t.error ? S.red : S.hudEdge; ctx.lineWidth = t.error ? 1 : 0.5;
-      roundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, bh / 2); ctx.stroke();
+      roundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, bh / 2);
+      glassEdge(ctx, S, y - bh / 2, y + bh / 2, t.error);
       if (t.glyph) {
         ctx.strokeStyle = ACCENT; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
         chevron(ctx, x - bw / 2 + pad + 7, y, t.glyph, 6);

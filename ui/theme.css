@@ -40,6 +40,13 @@
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
 
+  /* Liquid Glass for controls: a thin tinted layer, a rim lit from above, an inner glow */
+  --glass: rgba(255, 255, 255, 0.55);
+  --glass-strong: rgba(255, 255, 255, 0.85);
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 0.5px rgba(0, 0, 0, 0.08), inset 0 -1px 1px rgba(0, 0, 0, 0.05);
+  --glass-lift: 0 1px 2px rgba(0, 0, 0, 0.10), 0 3px 10px rgba(0, 0, 0, 0.06);
+  --accent-glass: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 1px rgba(0, 0, 0, 0.12), inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+
   /* Shape and motion */
   --r-control: 6px;   /* push buttons, segmented controls */
   --r-group: 10px;    /* grouped boxes */
@@ -67,6 +74,10 @@
     --hud-edge: rgba(255, 255, 255, 0.10);
     --hud-highlight: rgba(255, 255, 255, 0.08);
     --shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+    --glass: rgba(255, 255, 255, 0.10);
+    --glass-strong: rgba(255, 255, 255, 0.22);
+    --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.08), inset 0 -1px 1px rgba(0, 0, 0, 0.25);
+    --glass-lift: 0 1px 2px rgba(0, 0, 0, 0.35), 0 3px 10px rgba(0, 0, 0, 0.25);
   }
 }
 

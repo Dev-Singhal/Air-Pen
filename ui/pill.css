@@ -1,8 +1,5 @@
 @import url("theme.css");
 
-/* A slightly stronger edge so a dark pill still reads on a dark desktop. */
-@media (prefers-color-scheme: dark) { :root { --pill-edge: rgba(255, 255, 255, 0.16); } }
-
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
   font: 13px/16px var(--font); color: var(--label); -webkit-font-smoothing: antialiased;
@@ -10,20 +7,53 @@ html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
 button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; }
 
-/* A HUD capsule: translucent material, hairline edge, soft lift. */
-.pill {
-  /* The window is transparent and clips anything outside it, so the pill keeps a 14 px
-     margin and its shadow stays inside that margin (offset + blur < 14 px). */
-  position: absolute; inset: 14px; height: 52px; display: flex; align-items: center; gap: 10px;
-  padding: 0 6px 0 6px; border-radius: 26px; background: var(--hud);
-  border: 0.5px solid var(--pill-edge, var(--hud-edge));
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 3px 9px rgba(0, 0, 0, 0.22), inset 0 0.5px 0 var(--hud-highlight);
-  transition: border-color 0.25s var(--ease);
+/* ---- Liquid Glass ----
+   The window is exactly the pill's size and, on Windows, clipped to its capsule with the
+   desktop blurred behind it (glass.rs). Here: a light tint so the glass picks up the colour
+   of what's behind it, a specular rim brightest on the side facing your hand (--light), and
+   a soft inner glow. Without the native blur, a frosted fallback. */
+@property --light { syntax: "<angle>"; inherits: true; initial-value: 150deg; }
+:root {
+  --glass-tint: rgba(255, 255, 255, 0.50);
+  --glass-fallback: rgba(246, 246, 248, 0.88);
+  --rim-hi: rgba(255, 255, 255, 0.95);
+  --rim-lo: rgba(255, 255, 255, 0.18);
+  --glow: rgba(255, 255, 255, 0.45);
+  --edge-shade: rgba(0, 0, 0, 0.10);
 }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --glass-tint: rgba(28, 28, 30, 0.42);
+    --glass-fallback: rgba(40, 40, 42, 0.90);
+    --rim-hi: rgba(255, 255, 255, 0.55);
+    --rim-lo: rgba(255, 255, 255, 0.06);
+    --glow: rgba(255, 255, 255, 0.10);
+    --edge-shade: rgba(0, 0, 0, 0.35);
+  }
+}
+@media (prefers-contrast: more) { :root { --glass-tint: var(--glass-fallback); } }
+
+.pill {
+  position: absolute; inset: 0; display: flex; align-items: center; gap: 10px;
+  padding: 0 6px; border-radius: 26px; isolation: isolate;
+  background: var(--glass-fallback);
+  box-shadow: inset 0 1px 1px var(--glow), inset 0 -1px 2px var(--edge-shade), inset 0 0 14px var(--glow);
+  transition: --light 0.4s var(--ease), background 0.3s var(--ease);
+}
+.native-glass .pill { background: var(--glass-tint); }
+/* the rim: a 1px gradient ring, lit from one side */
+.pill::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: -1;
+  background: conic-gradient(from var(--light), var(--rim-hi), var(--rim-lo) 25%, var(--rim-lo) 45%, color-mix(in srgb, var(--rim-hi) 55%, transparent) 50%, var(--rim-lo) 55%, var(--rim-lo) 75%, var(--rim-hi));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+/* a sheen across the top half, the curved surface catching light */
+.pill::after { content: ""; position: absolute; inset: 1px 14px 50% 14px; border-radius: 26px 26px 12px 12px; pointer-events: none; z-index: -1;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--glow) 70%, transparent), transparent); opacity: 0.6; }
+.pill[data-mode="error"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 60%, transparent), inset 0 0 14px var(--glow); }
 
 /* Camera bubble: your camera while on, a hand while off. Click toggles. */
 .cam { position: relative; width: 40px; height: 40px; flex: none; border-radius: 50%;
-  background: var(--fill); display: grid; place-items: center; overflow: visible; }
+  background: var(--fill); display: grid; place-items: center; overflow: visible;
+  box-shadow: inset 0 1px 2px var(--edge-shade); }
 .cam video { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%;
   object-fit: cover; transform: scaleX(-1); opacity: 0; transition: opacity 0.3s var(--ease); }
 .cam .pen-icon { width: 20px; height: 20px; color: var(--label-2); transition: opacity 0.2s, color 0.15s; }
@@ -43,7 +73,6 @@ button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 50%, 
 .pill[data-mode="zooming"] .ring { border-color: var(--accent); transform: scale(1.12); }
 .pill[data-mode="lost"] .ring { border-color: var(--label-4); border-style: dashed; animation: spin 6s linear infinite; }
 .pill[data-mode="starting"] .ring { border-color: var(--accent) transparent transparent transparent; animation: spin 0.9s linear infinite; }
-.pill[data-mode="error"] { border-color: color-mix(in srgb, var(--red) 55%, transparent); }
 .pill[data-mode="error"] .pen-icon { color: var(--red); }
 .pill[data-mode="calibrating"] .ring { border-color: var(--accent); animation: pulse 1.1s var(--ease) infinite; }
 .pill[data-mode="calibrating"] .cam video { opacity: 1; }

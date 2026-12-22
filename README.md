@@ -67,7 +67,7 @@ The interface follows Apple's [Human Interface Guidelines](https://developer.app
 
 - HIG system colours (2025 values), with light, dark and increased-contrast versions. The app follows the Windows light/dark setting. System blue marks anything active.
 - macOS text styles: 13 px body, 26 px bold titles. SF Pro is licensed for Apple platforms only, so on Windows the font stack uses Segoe UI Variable.
-- The pill and the on-screen hints use a HUD style: a translucent capsule with a hairline edge. The setup window uses grouped rows with switches and segmented controls, like System Settings.
+- The pill is Liquid Glass: on Windows the desktop behind it is blurred by Windows itself (acrylic, in `src-tauri/src/glass.rs`) and the window is clipped to the capsule; the pill adds a light tint, a rim that catches the light on the side facing your hand, and an inner glow. It can be turned off in setup (Glass pill). On-screen hints and setup controls use the same glass rim and capsule shapes. The setup window uses grouped rows with switches and segmented controls, like System Settings.
 - Respects Reduce Motion and shows a visible focus ring for keyboard use.
 
 ## Download and updates
@@ -80,7 +80,7 @@ Tagged versions (`v0.6.0` and so on) publish a GitHub release with fixed names, 
 
 Installed copies check `latest.json` on the newest release shortly after starting and every two hours, then offer "Install update and restart" in the tray menu and the setup window. Updates are signed with Air Cursor's update key: the public half is in `tauri.conf.json`, and the private key and its password are the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Without them a release still builds, just without `latest.json`.
 
-To ship a new version: bump `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push a tag such as `v0.6.1`.
+To ship a new version: bump `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then publish a GitHub release with a new tag such as `v0.7.1`. Releases are Windows-only for now; the Mac build runs only when started by hand (Actions → Run workflow).
 
 ## Build
 
