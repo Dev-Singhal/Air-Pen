@@ -45,9 +45,9 @@ const COPY = {
   starting: () => ['Starting camera…', 'Runs on this computer'],
   lost: () => ['Show your hand', 'Hold it up to the camera'],
   ready: () => ['Ready', 'Point to move the cursor'],
-  pointing: () => ['Moving', 'Tap your thumb down to click'],
-  tapping: () => ['Clicking', 'Lift to click · tap again and hold to drag'],
-  dragging: () => ['Dragging', 'Lift your thumb to drop'],
+  pointing: () => ['Moving', 'Thumb clicks · two fingers drag'],
+  tapping: () => ['Clicking', 'Lift your thumb to click'],
+  dragging: () => ['Dragging', 'Lower a finger to drop'],
   palm: () => ['Palm', 'Rest, then ↑↓ scroll, ← → back / forward'],
   zooming: () => ['Zooming', 'Spread or close your hands'],
   scrolling: () => ['Scrolling', 'Close your hand to stop'],
@@ -237,6 +237,7 @@ async function simulate() {
   await go(path(0.5, 0.5, 0.3, 0.35, 'point', 14));              // move
   await go([...gun(0.3, 0.35, 4), ...hold(0.3, 0.35, 'point', 3), ...gun(0.3, 0.35, 4)]); // thumb tap = click
   await go(path(0.3, 0.35, 0.6, 0.5, 'point', 12));
+  await go([...hold(0.6, 0.5, 'two', 6), ...path(0.6, 0.5, 0.75, 0.6, 'two', 10), ...hold(0.75, 0.6, 'point', 5)]); // two fingers: drag and drop
   await go(hold(0.6, 0.5, 'palm', 8));                             // rest the palm: arms
   await go(path(0.6, 0.5, 0.6, 0.25, 'palm', 12));                 // move up: scrolls down
   await go(hold(0.6, 0.25, 'fist', 6));

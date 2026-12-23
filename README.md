@@ -12,7 +12,7 @@ Control your computer with your hands, through your webcam. Point to move the cu
 |---|---|
 | **Point, thumb up** (like a finger gun) | Moves the cursor. Relax your hand and the cursor stays where it is |
 | **Tap your thumb** down against your hand and lift it | Click. Two quick taps = double-click |
-| **Tap, then tap and hold**, move, lift | Drag: the second press holds the mouse button down while you move; lifting your thumb drops. A single click waits about a third of a second for that second press |
+| **Raise two fingers** (index and middle), move, lower one | Drag or select. Aim with one finger first: the press lands exactly there |
 | **Open palm, rest, move up or down** | Scroll. The page follows your hand, like dragging a touch screen. For long pages, close your hand, move back, open and go again |
 | **Open palm, rest, swipe left** | Back (Alt + Left: browsers, File Explorer, most apps with history) |
 | **Open palm, rest, swipe right** | Forward (Alt + Right) |
@@ -45,7 +45,8 @@ Design choices worth knowing:
 - **Cursor point = the middle of your four knuckles**, not a fingertip. Fingertips and the thumb move when you click, which would drag the cursor off what you aimed at. Knuckles move with your hand but stay still when your fingers change shape, and averaging four of them halves the tracker's jitter.
 - **Steady cursor**: a One Euro filter (strong smoothing when your hand is still, light when it moves) plus a small dead zone, so a still hand gives a still cursor. *Cursor feel* in setup: Responsive, Balanced (default) or Steady.
 - **Smooth movement between camera frames**: the camera gives about 22–30 positions a second; a small thread glides the real cursor toward the latest one about 120 times a second.
-- **Thumb tap click**: the thumb counts as down when its tip is within 0.17 hand sizes of the side of the index or middle finger, and up again above 0.24 (the gap stops flicker; a raised "finger gun" thumb sits around 0.3–0.45). The cursor holds still while the thumb is down, so the click lands where you aimed. The click fires when the thumb lifts, only if it was up before and came back up within 0.7 s, so pointing with your thumb resting tucked in never clicks or holds the button. (No drag for now, for the same reason.)
+- **Thumb tap click**: the thumb counts as down when its tip is within 0.17 hand sizes of the side of the index or middle finger, and up again above 0.24 (the gap stops flicker; a raised "finger gun" thumb sits around 0.3–0.45). The cursor holds still while the thumb is down, so the click lands where you aimed. The click fires when the thumb lifts, only if it was up before and came back up within 0.7 s, so pointing with your thumb resting tucked in never clicks or holds the button.
+- **Two-finger drag**: the mouse button goes down once index and middle finger have been out, with the others folded, for 0.13 s (0.35 s if you weren't pointing first), so opening the whole hand doesn't grab things. The cursor stays on the press point until your hand really moves. It drops where it was when a finger has been down for 0.12 s, so a brief tracking slip doesn't let go; opening or closing the hand, or losing it, always drops. While the button is held the cursor moves with real mouse input rather than being placed, which some apps need for drags and selections.
 - **Scrolling** is sent in small wheel steps (smooth in browsers, Office and most modern apps), about two screens of page per full-height hand movement.
 - **Zoom**: both hands pinching; one Ctrl + wheel notch per 12 % change in the distance between your hands. A fist is never a pinch.
 - **Control area**: a comfortable box in front of you (set in calibration) maps to the whole screen.
@@ -120,7 +121,7 @@ Pushing to GitHub builds the Windows installer automatically (`.github/workflows
 ## Not done yet
 
 - Mac (needs its own input code and the Accessibility permission)
-- Right-click and drag
+- Right-click
 - Choosing which display to control (uses the main display)
 - Code signing (Windows SmartScreen warns on first open)
 

@@ -27,7 +27,7 @@
 </div>
 <canvas id="fx"></canvas>
 <div class="log" id="log">
-  Simulated hand: <b>move the mouse</b> to point · <b>click</b> thumb tap · <b>hold H</b> open palm (rest, then move up/down to scroll, swipe left/right for back/forward) ·
+  Simulated hand: <b>move the mouse</b> to point · <b>click</b> thumb tap · <b>hold D</b> two fingers (drag) · <b>hold H</b> open palm (rest, then move up/down to scroll, swipe left/right for back/forward) ·
   <b>hold Z</b> two-hand pinch (move the mouse left/right to zoom) · <b>R</b> relaxed hand
 </div>
 <script type="module">
@@ -64,6 +64,7 @@ function current() {
   }
   zoomBase = null;
   if (keys.has('h')) return [handAt(mouse.x, mouse.y, 'palm')];
+  if (keys.has('d')) return [handAt(mouse.x, mouse.y, 'two')];
   if (keys.has('r')) return [handAt(mouse.x, mouse.y, 'fist')];
   return [handAt(mouse.x, mouse.y, 'point', { thumb: down ? 'down' : 'up' })];
 }

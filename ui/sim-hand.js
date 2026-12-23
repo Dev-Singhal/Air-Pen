@@ -9,7 +9,7 @@ const FINGERS = [ // [mcp, pip, dip, tip] indices and knuckle x offset (in hand 
 ];
 
 /**
- * pose: 'palm' | 'point' | 'pinch' | 'fist'
+ * pose: 'palm' | 'point' | 'two' | 'pinch' | 'fist'
  * thumb: for 'point': 'down' (tucked against the middle finger, default) or 'up' (a "finger gun")
  * cx, cy: where the pen point (middle of the four knuckles) should be, in camera coords
  * size: hand size (wrist to knuckles), in frame heights
@@ -24,7 +24,7 @@ export function makeHand({ pose = 'palm', cx = 0.5, cy = 0.4, size = 0.12, gap =
   at(0, 0, 0);
   FINGERS.forEach(([[m, p, dd, t], ox], f) => {
     at(m, ox, -0.9);
-    const out = pose === 'palm' || (pose === 'point' && f === 0) || (pose === 'pinch' && f > 0);
+    const out = pose === 'palm' || (pose === 'point' && f === 0) || (pose === 'two' && f < 2) || (pose === 'pinch' && f > 0);
     if (out) { at(p, ox, -1.3); at(dd, ox, -1.55); at(t, ox, -1.75); }
     else { at(p, ox + 0.02, -1.15); at(dd, ox + 0.03, -1.0); at(t, ox + 0.03, -0.8); }
   });

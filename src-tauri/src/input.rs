@@ -25,6 +25,9 @@ fn to_pixels(nx: f64, ny: f64) -> (f64, f64) {
     (x as f64 + nx.clamp(0.0, 1.0) * (w - 1) as f64, y as f64 + ny.clamp(0.0, 1.0) * (h - 1) as f64)
 }
 
+/// Whether Air Cursor is holding the left button (a drag or a selection).
+static HELD: AtomicBool = AtomicBool::new(false);
+
 /// Point the cursor at (nx, ny), in 0..1 of the primary display. The glider moves it there.
 pub fn move_to(nx: f64, ny: f64) {
     *TARGET.lock().unwrap() = Some((to_pixels(nx, ny), Instant::now()));
@@ -54,20 +57,31 @@ fn glide() {
         if let Some((cx, cy)) = platform::cursor() {
             let k = 1.0 - (-dt / 0.035).exp();
             let (nx, ny) = (cx as f64 + (tx - cx as f64) * k, cy as f64 + (ty - cy as f64) * k);
-            platform::set_cursor(nx.round() as i32, ny.round() as i32);
+            go(nx.round() as i32, ny.round() as i32);
         }
     }
 }
 
-/// Press or release the left mouse button. Pressing first lands the cursor exactly on target,
-/// so the click happens where the ring is drawn.
-pub fn button(down: bool) -> Result<(), String> {
-    if down {
-        if let Some(((tx, ty), _)) = *TARGET.lock().unwrap() {
-            platform::set_cursor(tx.round() as i32, ty.round() as i32);
-        }
+/// Move the cursor. While the button is held, as real mouse input: some apps ignore a cursor
+/// that is simply placed somewhere else in the middle of a drag or a text selection.
+fn go(x: i32, y: i32) {
+    if HELD.load(Ordering::SeqCst) {
+        platform::drag_to(x, y);
+    } else {
+        platform::set_cursor(x, y);
     }
-    platform::mouse_button(down)
+}
+
+/// Press or release the left mouse button. The cursor first lands exactly on target, so the
+/// click or drop happens where the ring is drawn.
+pub fn button(down: bool) -> Result<(), String> {
+    let target = *TARGET.lock().unwrap();
+    if let Some(((tx, ty), _)) = target {
+        go(tx.round() as i32, ty.round() as i32);
+    }
+    let sent = platform::mouse_button(down);
+    HELD.store(down && sent.is_ok(), Ordering::SeqCst);
+    sent
 }
 
 /// Zoom in (positive) or out (negative) by notches: Ctrl + mouse wheel, which browsers,
@@ -104,10 +118,10 @@ mod platform {
     use windows_sys::Win32::System::SystemInformation::GetTickCount;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetLastInputInfo, LASTINPUTINFO, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
-        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_MENU,
+        MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_MOVE, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_MENU,
         VK_RIGHT,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos, WHEEL_DELTA};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXSCREEN, SM_CYSCREEN, WHEEL_DELTA};
 
     pub fn ms_since_input() -> u64 {
         let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
@@ -131,6 +145,16 @@ mod platform {
             r#type: INPUT_MOUSE,
             Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: data, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
         }
+    }
+
+    /// A real mouse move to a pixel on the main display (0..65535 across it, pixel centres).
+    pub fn drag_to(x: i32, y: i32) {
+        let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN).max(1) as i64, GetSystemMetrics(SM_CYSCREEN).max(1) as i64) };
+        let abs = |v: i32, size: i64| ((v as i64 * 65536 + 32768) / size) as i32;
+        let mut m = mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, 0);
+        m.Anonymous.mi.dx = abs(x, w);
+        m.Anonymous.mi.dy = abs(y, h);
+        let _ = send(&[m]);
     }
 
     fn key(vk: VIRTUAL_KEY, up: bool, extended: bool) -> INPUT {
@@ -189,6 +213,7 @@ mod platform {
         None
     }
     pub fn set_cursor(_x: i32, _y: i32) {}
+    pub fn drag_to(_x: i32, _y: i32) {}
     pub fn mouse_button(_down: bool) -> Result<(), String> {
         Err(NOT_YET.into())
     }

@@ -4,8 +4,8 @@
 // Output, per frame: the mode, the cursor position (0..1 of the screen), whether the cursor
 // should move, and actions for the computer:
 //   down + up      a click: while pointing, tap the thumb down against the hand and back up
-//   down ... up    a drag: tap, then press the thumb again and keep it down while you move;
-//                  lift it to drop. Two quick taps are a double-click.
+//   down ... up    a drag or selection: raise the middle finger next to the index finger and
+//                  move; lower it to drop. Two quick taps are a double-click.
 //   back           open palm swiped left
 //   forward        open palm swiped right
 //   scroll (delta) open palm moved up or down: the page follows the hand (wheel units)
@@ -15,8 +15,8 @@
 //   lost      no hand in view
 //   ready     hand in view, relaxed: the cursor stays where it is
 //   pointing  index finger out: the cursor follows the hand
-//   tapping   pointing with the thumb pressed down, or just after a tap: the cursor holds still
-//   dragging  tapped, then pressed and held: the mouse button is down and the cursor follows
+//   tapping   pointing with the thumb pressed down: the cursor holds still; lifting the thumb clicks
+//   dragging  index and middle finger out: the mouse button is down and the cursor follows
 //   palm      open palm: scroll and swipe back / forward; the cursor stays put
 //   zooming   both hands pinching
 
@@ -47,13 +47,15 @@ export const DEFAULTS = {
   thumbDown: 0.17,       // thumb-to-hand gap / hand size below this = thumb down (pressed on the middle finger)
   thumbUp: 0.24,         // ...above this = thumb up (a raised "finger gun" thumb sits around 0.3-0.45)
   tapMaxMs: 700,         // a thumb held down longer than this is resting, not clicking
-  // Drag: tap, then press again within dragWindowMs and hold. The click waits that long for
-  // a second press (and the cursor holds still meanwhile), so it still lands where you aimed
-  // and a drag never starts with a stray click, which Windows would read as a double-click.
-  dragWindowMs: 350,
-  dragHoldMs: 280,       // second press held this long = drag (released sooner = double-click)
-  dragStartDist: 0.012,  // ...or moved this far (screen widths) while pressed = drag
-  dragNearDist: 0.03,    // the second press must start near the first tap
+  settleMs: 400,         // after a click the cursor stays put this long (or until the hand moves
+  settleDist: 0.02,      // this far, in screen widths), so a double-click lands on one spot
+  // Drag or select: index and middle finger out. Opening the whole hand passes through that
+  // shape for a frame or two, so it must hold briefly before the button goes down.
+  dragHoldMs: 130,       // ...when you were pointing just before (aim with one finger, add the second)
+  dragColdMs: 350,       // ...when two fingers came up straight away
+  dragAimMs: 400,        // "just before"
+  dragStartDist: 0.006,  // the cursor stays on the press point until the hand moves this far
+  dropMs: 120,           // fingers must be gone this long to drop, so a tracking slip doesn't
   // Open palm: it must rest still briefly first (so raising a hand never scrolls or swipes).
   // Then a quick sideways swipe left = back, and moving up or down scrolls.
   armStillMs: 160,
@@ -92,9 +94,9 @@ export function handScale(lm, aspect = 1) {
 }
 
 /** A finger counts as out when its tip is clearly farther from the wrist than its middle joint. */
-export function extended(lm, tip, pip, aspect = 1) {
+export function extended(lm, tip, pip, aspect = 1, by = 1.15) {
   const w = lm[LM.WRIST];
-  return d(lm[tip], w, aspect) > d(lm[pip], w, aspect) * 1.15;
+  return d(lm[tip], w, aspect) > d(lm[pip], w, aspect) * by;
 }
 
 export function pinchRatio(lm, aspect = 1) {
@@ -121,7 +123,12 @@ export function classify(lm, aspect = 1) {
   const pr = reach > 1.05 ? pinchRatio(lm, aspect) : 1;
   const palm = index && middle && ring && pinky && pr > 0.55;
   const point = index && !middle && !ring && !pinky;
-  return { pr, reach, palm, point, thumb: thumbGap(lm, aspect), fingers: { index, middle, ring, pinky } };
+  // Two fingers. To start a drag the ring and little finger must be folded; to keep one going
+  // it's enough that the two stay roughly out (the ring finger tends to rise along).
+  const two = index && middle && !ring && !pinky;
+  const twoLoose = !palm && !(ring && pinky)
+    && extended(lm, LM.INDEX_TIP, LM.INDEX_PIP, aspect, 1.05) && extended(lm, LM.MIDDLE_TIP, LM.MIDDLE_PIP, aspect, 1.05);
+  return { pr, reach, palm, point, two, twoLoose, thumb: thumbGap(lm, aspect), fingers: { index, middle, ring, pinky } };
 }
 
 const KNUCKLES = [LM.INDEX_MCP, LM.MIDDLE_MCP, 13, 17];
@@ -200,9 +207,11 @@ export function createEngine(options = {}) {
   let pos = { x: 0.5, y: 0.5 };
   const slots = [newSlot(), newSlot()];
   let primary = 0;
-  let tap = null;                  // thumb down: { t0, at, raw, second }
-  let pendingClick = null;         // a tap waiting to see if a second press follows: { t, at }
-  let clickedAt = null;            // this frame's click position: the cursor waits there for it
+  let tap = null;                  // thumb down: { t0, at, raw }
+  let settle = null;               // just clicked or dropped: { until, at, from }, cursor stays at `at`
+  let drag = null;                 // button held: { at, last, from, moving, goneSince }
+  let twoSince = null;             // two fingers seen, not long enough yet: { t, at, need }
+  let lastPointed = { x: 0.5, y: 0.5 }, pointedAt = -Infinity; // where one finger last aimed
   let thumbDown = false, thumbSeenUp = false;
   let palm = null;                 // { stillSince, armed, trail, last }
   let cooldownUntil = -Infinity;
@@ -241,8 +250,8 @@ export function createEngine(options = {}) {
 
   function setMode(next, events, t) {
     if (next === mode) return;
-    if (mode === 'dragging') events.push({ type: 'up' });          // any other mode drops
-    if (pendingClick && next !== 'tapping' && next !== 'pointing') flushClick(events);
+    if (mode === 'dragging') { events.push({ type: 'up' }); drag = null; } // any other mode drops
+    if (next !== 'pointing') { twoSince = null; settle = null; }
     if (mode === 'palm') palm = null;
     if (next !== 'pointing' && next !== 'tapping') { tap = null; thumbSeenUp = false; }
     if (next === 'palm') { palm = { stillSince: null, armed: false, trail: [], last: null, scrolling: false, lastY: 0, acc: 0 }; sfy.reset(); }
@@ -251,24 +260,12 @@ export function createEngine(options = {}) {
 
   const screenDist = (a, b) => Math.hypot(a.x - b.x, (a.y - b.y) / cfg.screenAspect);
 
-  /** The waiting tap becomes a click. The cursor has held still at the tap since. */
-  function flushClick(events) {
-    if (!pendingClick) return;
-    events.push({ type: 'down' }, { type: 'up' });
-    clickedAt = pendingClick.at;
-    pendingClick = null;
-    if (mode === 'tapping' && !tap) mode = 'pointing';
-  }
-
-  /** Thumb taps while pointing. A click needs: thumb seen up, then down, then up again quickly.
-   *  A second press straight after a tap drags (held or moved) or double-clicks (quick). */
+  /** Thumb taps while pointing. A click needs: thumb seen up, then down, then up again quickly. */
   function thumbTaps(s, t, events) {
     // Only a pointing hand taps. Opening or closing the hand moves the thumb too (opening a
     // palm lifts it), so any other shape cancels a tap in progress instead of clicking.
     if (!s.c.point) {
-      if (mode === 'dragging') { events.push({ type: 'up' }); mode = 'pointing'; }
       if (tap) { tap = null; mode = 'pointing'; }
-      flushClick(events);
       thumbSeenUp = false;
       thumbDown = s.c.thumb < cfg.thumbDown;
       return;
@@ -276,47 +273,65 @@ export function createEngine(options = {}) {
     const g = s.c.thumb;
     const wasDown = thumbDown;
     thumbDown = thumbDown ? g < cfg.thumbUp : g < cfg.thumbDown;
-
-    if (mode === 'dragging') {            // lift the thumb to drop
-      if (!thumbDown) { events.push({ type: 'up' }); mode = 'pointing'; thumbSeenUp = true; }
-      return;
-    }
-    // A waiting tap: click once the window passes, or as soon as the hand moves away.
-    if (pendingClick && !tap && (t - pendingClick.t > cfg.dragWindowMs || screenDist(held, pendingClick.at) > cfg.dragNearDist)) {
-      flushClick(events);
-    }
     if (!thumbDown) {
       if (tap) {
-        if (tap.second) {                 // a quick second press: double-click
-          events.push({ type: 'down' }, { type: 'up' }, { type: 'down' }, { type: 'up' });
-          mode = 'pointing';
-        } else if (t - tap.t0 <= cfg.tapMaxMs) {
-          pendingClick = { t, at: tap.at }; // wait for a possible second press
-          mode = 'tapping';
-        } else mode = 'pointing';
+        if (t - tap.t0 <= cfg.tapMaxMs) {
+          events.push({ type: 'down' }, { type: 'up' });
+          settle = { until: t + cfg.settleMs, at: tap.at, from: { ...held } };
+        }
         tap = null;
+        mode = 'pointing';
       }
       thumbSeenUp = true;
       return;
     }
     if (!wasDown && thumbSeenUp && !tap) {
-      if (pendingClick) {                 // second press: drag or double-click
-        tap = { t0: t, at: pendingClick.at, raw: s.a, second: true };
-        pendingClick = null;
-      } else {
-        tap = { t0: t, at: { ...pos }, raw: s.a };
-        events.push({ type: 'tapStart', raw: s.a });
-      }
+      tap = { t0: t, at: { ...pos }, raw: s.a };
       mode = 'tapping';
+      events.push({ type: 'tapStart', raw: s.a });
     }
-    if (tap?.second && (t - tap.t0 > cfg.dragHoldMs || screenDist(held, tap.at) > cfg.dragStartDist)) {
-      events.push({ type: 'down', drag: true }); // pressed where you tapped; the cursor follows from here
-      tap = null; mode = 'dragging';
-      return;
-    }
-    if (tap && !tap.second && t - tap.t0 > cfg.tapMaxMs) { // held down: a resting thumb, not a click
+    if (tap && t - tap.t0 > cfg.tapMaxMs) { // held down: a resting thumb, not a click
       tap = null; thumbSeenUp = false; mode = 'pointing';
     }
+  }
+
+  /** Two fingers = the mouse button is held. Returns true while two fingers are in charge. */
+  function twoFingers(s, t, events) {
+    if (mode === 'dragging') {
+      if (s.c.twoLoose) {
+        drag.goneSince = null;
+        // Stay put until the hand really moves, so a press never smears what you aimed at.
+        if (!drag.moving && screenDist(held, drag.from) > cfg.dragStartDist) drag.moving = true;
+        pos = drag.moving ? held : drag.at;
+        drag.last = { ...pos };
+        return true;
+      }
+      // Finger down: hold still where it was let go. A brief tracking slip carries on.
+      drag.goneSince ??= t;
+      pos = drag.last;
+      if (t - drag.goneSince >= cfg.dropMs) {
+        events.push({ type: 'up' });
+        settle = { until: t + cfg.settleMs, at: drag.last, from: { ...held } };
+        drag = null; mode = 'pointing'; thumbSeenUp = false;
+      }
+      return true;
+    }
+    if (!s.c.two) { twoSince = null; return false; }
+    if (!twoSince) {
+      // Aimed with one finger first: press exactly there. Otherwise two fingers steer for a
+      // moment, so you can see where the press will land.
+      const aimed = t - pointedAt <= cfg.dragAimMs;
+      twoSince = { t, at: aimed ? { ...lastPointed } : null, need: aimed ? cfg.dragHoldMs : cfg.dragColdMs };
+    }
+    tap = null; thumbSeenUp = false;
+    mode = 'pointing';
+    if (twoSince.at) pos = twoSince.at;
+    if (t - twoSince.t >= twoSince.need) {
+      events.push({ type: 'down', drag: true });
+      drag = { at: { ...pos }, last: { ...pos }, from: { ...held }, moving: false, goneSince: null };
+      twoSince = null; mode = 'dragging';
+    }
+    return true;
   }
 
   function swipes(s, t, aspect, events) {
@@ -360,9 +375,8 @@ export function createEngine(options = {}) {
   }
 
   function out(events, extra = {}) {
-    let move = mode === 'pointing' || mode === 'dragging';
-    let at = mode === 'tapping' ? (tap ? tap.at : pendingClick ? pendingClick.at : pos) : pos;
-    if (clickedAt) { at = clickedAt; move = false; clickedAt = null; } // click first, move next frame
+    const move = mode === 'pointing' || mode === 'dragging';
+    const at = mode === 'tapping' && tap ? tap.at : pos;
     return { mode, x: at.x, y: at.y, move, events, palm: palm ? { armed: palm.armed, scrolling: palm.scrolling } : null, zoom: null, ...extra };
   }
 
@@ -384,8 +398,6 @@ export function createEngine(options = {}) {
       if (hands && hands.length && !Array.isArray(hands[0])) hands = [hands]; // a single hand's landmarks
       hands = (hands || []).filter(Boolean).slice(0, 2);
       if (!hands.length) {
-        // A tap waiting for a second press still clicks if the hand leaves the frame.
-        if (pendingClick && tMs - pendingClick.t > cfg.dragWindowMs) flushClick(events);
         if (tMs - lastSeen > cfg.lostMs) {
           if (zoom) zoom = null;
           setMode('lost', events, tMs);
@@ -419,7 +431,7 @@ export function createEngine(options = {}) {
       }
 
       // ---- one hand drives: the primary ----
-      const active = i => slots[i].lm && slots[i].c?.point;
+      const active = i => slots[i].lm && (slots[i].c?.point || slots[i].c?.two);
       if (!slots[primary].lm) { primary = 1 - primary; resetFilter(); }
       else if (mode !== 'tapping' && mode !== 'dragging' && !active(primary) && active(1 - primary)) { primary = 1 - primary; resetFilter(); thumbSeenUp = false; }
       const s = slots[primary];
@@ -433,8 +445,12 @@ export function createEngine(options = {}) {
         if (dd > cfg.deadZone) { const k = (dd - cfg.deadZone) / dd; held = { x: held.x + (smooth.x - held.x) * k, y: held.y + (smooth.y - held.y) * k }; }
       }
       if (mode !== 'tapping') pos = held; // the cursor holds still while the thumb is down
+      if (settle) {
+        if (tMs > settle.until || screenDist(held, settle.from) > cfg.settleDist) settle = null;
+        else if (mode !== 'tapping') pos = settle.at;
+      }
 
-      const target = s.c.palm ? 'palm' : s.c.point ? 'pointing' : 'ready';
+      const target = s.c.palm ? 'palm' : s.c.point || s.c.two || (drag && s.c.twoLoose) ? 'pointing' : 'ready';
       const current = mode === 'tapping' || mode === 'dragging' ? 'pointing' : mode;
       if (current === 'lost' || current === 'zooming') {
         pending = null; pendingCount = 0;
@@ -444,7 +460,10 @@ export function createEngine(options = {}) {
         else { pending = target; pendingCount = 1; }
       } else { pending = null; pendingCount = 0; }
 
-      if (mode === 'pointing' || mode === 'tapping' || mode === 'dragging') thumbTaps(s, tMs, events);
+      if (mode === 'pointing' || mode === 'tapping' || mode === 'dragging') {
+        if (!twoFingers(s, tMs, events)) thumbTaps(s, tMs, events);
+        if (s.c.point && mode === 'pointing') { lastPointed = { ...pos }; pointedAt = tMs; }
+      }
       else thumbDown = false;
       if (mode === 'palm' && palm) {
         // Two hands in view (clapping, for instance): no swipes or scrolling, so clapping to

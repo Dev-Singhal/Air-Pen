@@ -10,7 +10,7 @@ const $ = id => document.getElementById(id);
 
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const MODE_WORDS = { lost: 'No hand in view', ready: 'Hand found: relaxed', pointing: 'Pointing: moving the cursor', tapping: 'Thumb down: lift to click', dragging: 'Dragging: lift your thumb to drop', palm: 'Open palm: scroll or swipe', zooming: 'Both hands: zooming', off: 'Camera off' };
+const MODE_WORDS = { lost: 'No hand in view', ready: 'Hand found: relaxed', pointing: 'Pointing: moving the cursor', tapping: 'Thumb down: lift to click', dragging: 'Two fingers: dragging', palm: 'Open palm: scroll or swipe', zooming: 'Both hands: zooming', off: 'Camera off' };
 
 let step = 0, last = null, enabled = false;
 
@@ -53,12 +53,13 @@ function drawPictograms(now) {
     let lm, cx = 0.5;
     const H = { size: 0.36, aspect: 1, cy: 0.54 };
     const extra = [];
+    let extraPen = 0;
     if (pose === 'tap') lm = makeHand({ ...H, pose: 'point', cx: 0.5, thumb: (s % 1.4) < 0.35 ? 'down' : 'up' });
-    else if (pose === 'drag') { // tap, press again, carry sideways with the thumb down, lift
-      const k = (s % 2.8) / 2.8;
-      const down = (k > 0.06 && k < 0.14) || (k > 0.2 && k < 0.78);
-      const x = k < 0.24 ? 0.58 : k < 0.74 ? 0.58 - 0.16 * (k - 0.24) / 0.5 : 0.42;
-      lm = makeHand({ ...H, pose: 'point', cx: k > 0.9 ? 0.58 : x, thumb: down ? 'down' : 'up' });
+    else if (pose === 'drag') { // point, raise the second finger, carry sideways, lower it
+      const k = (s % 2.8) / 2.8, held = k > 0.18 && k < 0.8;
+      const x = k < 0.26 ? 0.58 : k < 0.74 ? 0.58 - 0.16 * (k - 0.26) / 0.48 : 0.42;
+      lm = makeHand({ ...H, pose: held ? 'two' : 'point', thumb: 'up', cx: k > 0.92 ? 0.58 : x });
+      if (held) extraPen = 12;
     }
     else if (pose === 'point') lm = makeHand({ ...H, pose: 'point', thumb: 'up', cx: 0.5 + 0.07 * Math.sin(s * 1.6) });
     else if (pose === 'swipe') { // rest, then move up and down (scrolling)
@@ -72,7 +73,11 @@ function drawPictograms(now) {
     let pen = null;
     if (pose === 'zoom') { const a = map(lm[4]), b = map(lm[8]); pen = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
     if (pose === 'point') pen = map(lm[8]);
-    if (pose === 'tap' || pose === 'drag') pen = map(lm[4]); // highlight the thumb
+    if (pose === 'drag') { // both fingertips light up while holding
+      const a = map(lm[8]), b = map(lm[12]);
+      pen = extraPen ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : a;
+    }
+    if (pose === 'tap') pen = map(lm[4]); // highlight the thumb
     for (const other of extra) {
       const a = map(other[4]), b = map(other[8]);
       drawHand(ctx, other, map, { color: C.label, pen: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } });

@@ -43,7 +43,7 @@ const P = (cx = 0.5, cy = 0.4) => makeHand({ pose: 'point', thumb: 'down', cx, c
 test('thumb tap = one click: thumb up, down, up', () => {
   const e = createEngine();
   let r = run(e, repeat(5, () => G()));
-  r = run(e, [...repeat(3, () => P()), ...repeat(10, () => G())], r.t); // the click waits ~350 ms for a second press
+  r = run(e, [...repeat(3, () => P()), ...repeat(3, () => G())], r.t);
   assert.deepEqual(types(r), ['down', 'up']);
 });
 
@@ -80,51 +80,77 @@ test('two taps = two clicks (double-click)', () => {
   assert.deepEqual(types(r), ['down', 'up', 'down', 'up']);
 });
 
-test('drag: tap, then press and hold while moving; lift the thumb to drop', () => {
+const T2 = (cx = 0.5, cy = 0.4) => H('two', cx, cy); // index and middle finger out
+const press = r => r.out.find(o => o.events.some(ev => ev.type === 'down'));
+
+test('two fingers drag: press where you aimed, follow the hand, drop when a finger goes down', () => {
   const e = createEngine();
-  let r = run(e, repeat(5, () => G(0.5)));
+  let r = run(e, repeat(8, () => G(0.5)));
   const aim = { x: r.last.x, y: r.last.y };
-  r = run(e, [...repeat(2, () => P(0.5)), ...repeat(2, () => G(0.5)), ...repeat(8, () => P(0.5))], r.t);
-  assert.deepEqual(types(r), ['down'], 'one press, no click before it');
+  r = run(e, repeat(5, () => T2(0.503)), r.t);                  // raising a finger nudges the hand
+  assert.deepEqual(types(r), ['down']);
   assert.equal(e.mode, 'dragging');
-  const pressedAt = r.out.find(o => o.events.some(ev => ev.type === 'down'));
-  assert.ok(Math.abs(pressedAt.x - aim.x) < 0.01, 'pressed where you tapped');
-  r = run(e, repeat(12, i => P(0.5 - i * 0.02)), r.t);           // carry it across
-  assert.equal(types(r).length, 0);
-  assert.ok(r.last.move && r.last.x > aim.x + 0.1, 'the cursor follows while dragging');
-  r = run(e, repeat(3, () => G(0.26)), r.t);                    // lift the thumb
+  assert.ok(Math.abs(press(r).x - aim.x) < 1e-9 && press(r).move, 'pressed exactly where you aimed');
+  r = run(e, repeat(12, i => T2(0.5 - i * 0.02)), r.t);
+  assert.equal(types(r).length, 0, 'held down');
+  assert.ok(r.last.x > aim.x + 0.1, 'the cursor follows');
+  const drop = r.last.x;
+  r = run(e, repeat(6, () => G(0.27)), r.t);
   assert.deepEqual(types(r), ['up']);
+  const up = r.out.find(o => o.events.length);
+  assert.ok(Math.abs(up.x - drop) < 1e-9, 'dropped where you let go');
   assert.equal(e.mode, 'pointing');
 });
 
-test('drag starts at once if the hand moves during the second press', () => {
+test('opening the whole hand passes through two fingers without dragging or clicking', () => {
+  for (const n of [1, 2]) {
+    const e = createEngine();
+    const r = run(e, [...repeat(6, () => G()), ...repeat(n, () => T2()), ...repeat(8, () => H('palm'))]);
+    assert.equal(types(r).length, 0, `${n} frames`);
+    assert.equal(e.mode, 'palm');
+  }
+});
+
+test('two fingers without aiming first also drag, after a longer hold', () => {
   const e = createEngine();
-  let r = run(e, repeat(5, () => G(0.5)));
-  r = run(e, [...repeat(2, () => P(0.5)), ...repeat(2, () => G(0.5)), P(0.5), ...repeat(4, i => P(0.48 - i * 0.02))], r.t);
+  let r = run(e, [...repeat(6, () => H('fist')), ...repeat(7, () => T2())]);
+  assert.equal(types(r).length, 0, 'not yet');
+  r = run(e, repeat(6, () => T2()), r.t);
   assert.deepEqual(types(r), ['down']);
+});
+
+test('a brief tracking slip mid-drag keeps hold; the hand opening, closing or vanishing drops', () => {
+  const start = () => { const e = createEngine(); return [e, run(e, [...repeat(6, () => G()), ...repeat(5, () => T2())])]; };
+  let [e, r] = start();
+  r = run(e, [G(), G(), ...repeat(4, () => T2(0.48))], r.t);
+  assert.equal(types(r).length, 0, 'slip');
   assert.equal(e.mode, 'dragging');
+  for (const after of [() => H('palm'), () => H('fist'), () => null]) {
+    [e, r] = start();
+    r = run(e, repeat(12, after), r.t);
+    assert.deepEqual(types(r), ['up'], String(after));
+  }
 });
 
-test('opening the hand or losing it mid-drag drops the item', () => {
+test('selecting text: a steady two-finger press does not smear, even with tracker jitter', () => {
   const e = createEngine();
-  let r = run(e, repeat(5, () => G(0.5)));
-  r = run(e, [...repeat(2, () => P(0.5)), ...repeat(2, () => G(0.5)), ...repeat(8, () => P(0.5))], r.t);
-  r = run(e, repeat(5, () => H('palm', 0.5)), r.t);
-  assert.deepEqual(types(r), ['up'], 'palm drops');
-  const e2 = createEngine();
-  r = run(e2, repeat(5, () => G(0.5)));
-  r = run(e2, [...repeat(2, () => P(0.5)), ...repeat(2, () => G(0.5)), ...repeat(8, () => P(0.5)), ...repeat(12, () => null)], r.t);
-  assert.deepEqual(types(r), ['down', 'up'], 'losing the hand drops');
+  let r = run(e, [...repeat(10, () => noisy(G(), 0.002)), ...repeat(4, () => noisy(T2(), 0.002))]);
+  const at = press(r).x;
+  r = run(e, repeat(25, () => noisy(T2(), 0.002)), r.t);
+  assert.ok(Math.max(...r.out.map(o => Math.abs(o.x - at))) * 1920 < 6);
 });
 
-test('a tap then moving away clicks straight away, where you tapped', () => {
+test('clicks are instant, and two taps land on one spot even if the hand drifts a little', () => {
   const e = createEngine();
-  let r = run(e, repeat(5, () => G(0.5)));
-  const aim = { x: r.last.x, y: r.last.y };
-  r = run(e, [...repeat(2, () => P(0.5)), ...repeat(2, () => G(0.5)), ...repeat(4, i => G(0.45 - i * 0.05))], r.t);
-  const clicked = r.out.find(o => o.events.some(ev => ev.type === 'down'));
-  assert.ok(clicked, 'clicked');
-  assert.ok(Math.abs(clicked.x - aim.x) < 0.01 && !clicked.move, 'at the tap, cursor still');
+  let r = run(e, repeat(8, () => G()));
+  r = run(e, [...repeat(2, () => P()), G()], r.t);
+  assert.deepEqual(types(r), ['down', 'up'], 'on the frame the thumb lifts');
+  const first = press(r);
+  r = run(e, [G(0.497), G(0.495), ...repeat(2, () => P(0.495)), G(0.495)], r.t);
+  assert.deepEqual(types(r), ['down', 'up']);
+  assert.equal(press(r).x, first.x);
+  r = run(e, repeat(6, i => G(0.48 - i * 0.03)), r.t);
+  assert.ok(r.last.x > first.x + 0.05, 'moving on is not held back');
 });
 
 test('losing the hand or relaxing it mid-tap cancels the click', () => {
