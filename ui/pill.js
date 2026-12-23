@@ -271,9 +271,22 @@ async function onDoubleClap() {
   claps.chime(enabled);
 }
 
+// Clap control stays switched on until you switch it off. If the microphone isn't available
+// right now (still starting up, unplugged, in use), keep trying quietly instead of giving up.
+let clapRetry = null, clapDelay = 0, clapStarting = false;
+const clapState = extra => emitTo('setup', 'aircursor:clap', { type: 'state', on: settings.clap, ...extra });
+
 async function setClap(on) {
   settings.clap = on; save();
-  if (!on) { claps.stop(); emitTo('setup', 'aircursor:clap', { type: 'state', on: false }); return; }
+  clearTimeout(clapRetry); clapDelay = 0;
+  if (!on) { claps.stop(); clapState(); return; }
+  await startClaps();
+}
+
+async function startClaps() {
+  if (clapStarting || !settings.clap) return;
+  clapStarting = true;
+  clearTimeout(clapRetry);
   try {
     await claps.start({
       double: onDoubleClap,
@@ -281,18 +294,53 @@ async function setClap(on) {
       other: () => emitTo('setup', 'aircursor:clap', { type: 'other' }),
       burst: () => emitTo('setup', 'aircursor:clap', { type: 'burst' }),
       level: e => emitTo('setup', 'aircursor:clap', { type: 'level', db: e.db, bg: e.bg }),
+      lost: () => { invoke('ui_log', { msg: 'clap: microphone lost' }); retryClaps(); },
     }, settings.clapSensitivity);
+    if (!settings.clap) { claps.stop(); return; }   // switched off while it was starting
+    clapMic = await defaultMic();
     claps.setMeter(clapMeter);
-    emitTo('setup', 'aircursor:clap', { type: 'state', on: true });
+    clapDelay = 0;
+    clapState();
   } catch (e) {
     console.error(e);
-    settings.clap = false; save();
+    claps.stop();
     const n = e?.name || '';
     const why = n === 'NotAllowedError' ? 'Microphone blocked. Allow it in Windows microphone settings.'
-      : n === 'NotFoundError' ? 'No microphone found.' : `Microphone unavailable (${e?.message || n || 'unknown error'}).`;
-    emitTo('setup', 'aircursor:clap', { type: 'state', on: false, error: why });
+      : n === 'NotFoundError' ? 'No microphone found. It will start when one is connected.'
+      : `Microphone unavailable (${e?.message || n || 'unknown error'}). Trying again.`;
+    invoke('ui_log', { msg: `clap: ${why}` });
+    clapState({ error: why });
+    retryClaps();
+  } finally { clapStarting = false; }
+}
+function retryClaps() {
+  if (!settings.clap) return;
+  clearTimeout(clapRetry);
+  clapDelay = Math.min(30000, clapDelay ? clapDelay * 2 : 1500);
+  clapRetry = setTimeout(startClaps, clapDelay);
+}
+// Sleep and unplugging can leave a microphone that looks open but hears nothing.
+async function checkClaps() {
+  if (!settings.clap || clapStarting || !claps.running) return;
+  if (!(await claps.healthy()) && settings.clap && !clapStarting) {
+    invoke('ui_log', { msg: 'clap: microphone went quiet, reopening' });
+    claps.stop();
+    startClaps();
   }
 }
+setInterval(checkClaps, 15000);
+// Follow Windows to a new default microphone. Only when it really changed: opening the mic of a
+// Bluetooth headset announces a device change too, and reopening then would go round in circles.
+const defaultMic = async () => (await navigator.mediaDevices.enumerateDevices().catch(() => []))
+  .find(d => d.kind === 'audioinput' && d.deviceId === 'default')?.groupId ?? null;
+let clapMic = null;
+navigator.mediaDevices?.addEventListener?.('devicechange', async () => {
+  if (!settings.clap || clapStarting) return;
+  const mic = await defaultMic();
+  if (claps.running && mic === clapMic) return;
+  claps.stop();
+  startClaps();
+});
 
 // ---- commands (hotkeys, tray, setup window) ----
 function command(cmd) {

@@ -57,22 +57,27 @@ Design choices worth knowing:
 
 The microphone sound is checked in 128-sample blocks (about 3 ms) on the audio thread. Only the last fraction of a second is held in memory, constantly overwritten: nothing is saved or sent, and no speech is recognised. A clap is:
 
-1. **sudden and loud**: 17 dB above the room's background level (13 / 22 dB on high / low sensitivity) and 9 dB above the block before (speech and music swell up; claps don't);
-2. **short**: faded by 12 dB within 70 ms (speech and music hold their level);
-3. **finished**: still down 90 ms after it began (a consonant like "t" is short too, but a vowel follows straight away);
-4. **the right tone**: most of its energy is at 700–3000 Hz and it is noise-like. Knocks and footsteps are lower and hollow, mouse clicks and many keys are higher, drips are a single note. Cupped, deeper claps are allowed for separately.
+1. **sudden and loud**: 17 dB above the room's background level (13 / 22 dB on high / low sensitivity; the background keeps adapting, so a fan or a video that never stops doesn't block claps) and 9 dB above the block before (speech and music swell up; claps don't);
+2. **short**: faded by 9 dB within 90 ms (speech and music hold their level);
+3. **finished**: still down 100 ms after it began (a consonant like "t" is short too, but a vowel follows straight away);
+4. **the right tone**: much of its energy is at 700–3000 Hz and it is noise-like. Knocks and footsteps are lower and hollow, mouse clicks and many keys are higher, drips are a single note. Cupped, deeper claps are allowed for separately.
 
 A **double clap** is two claps 0.12–0.7 s apart, of similar loudness, followed by no other sudden sound for 0.35 s, so applause and drum beats don't count. After a double clap, claps are ignored for a second. When Air Cursor is off, a double clap is also ignored if the keyboard or mouse was used in the second before (laptop keyboards sit next to the mic). 
 
-**Turning on is stricter than turning off**, because a false alarm switches the camera on. While Air Cursor is off, a double clap must also stand alone (no other sudden sound for 0.8 s before or 0.5 s after) and the two claps must match more closely. And when a clap turns the camera on, a hand has to show up within 4 seconds of the first picture, or it turns itself off again. Alt + P and clicking the pill skip that check.
+**Turning on is stricter than turning off**, because a false alarm switches the camera on. While Air Cursor is off, a double clap must also stand alone (no other sudden sound for 0.8 s before or 0.5 s after) where sounds much quieter than the clap don't count. And when a clap turns the camera on, a hand has to show up within 4 seconds of the first picture, or it turns itself off again. Alt + P and clicking the pill skip that check.
 
-Checked on real recordings from [ESC-50](https://github.com/karolpiczak/ESC-50) (used for testing only, not included here), played loud, medium sensitivity, turning on:
+Checked on real recordings from [ESC-50](https://github.com/karolpiczak/ESC-50) (used for testing only, not included here), medium sensitivity, turning on. The clap rows replay real claps as a double clap, through simulated microphones and rooms:
 
-| | Before (0.8.0) | Now |
-| --- | --- | --- |
-| 5-second clips that set it off, 17 kinds of everyday sound used for tuning (680 clips) | 93 | 6 |
-| ...and 32 other kinds, not used for tuning (1280 clips) | 15 | 0 |
-| Real claps replayed as a double clap, heard | 94% | 87% |
+| | 0.8.0 | 0.8.1 | Now |
+| --- | --- | --- | --- |
+| False alarms: 17 kinds of everyday sound used for tuning (680 clips) | 93 | 6 | 15 |
+| False alarms: 32 other kinds, not used for tuning (1280 clips) | 15 | 0 | 1 |
+| Double clap heard: good microphone | 82% | 72% | 82% |
+| ...dull microphone | 68% | 30% | 75% |
+| ...echoey room | 35% | 30% | 68% |
+| ...quiet microphone | 20% | 15% | 80% |
+
+The limits are wide on purpose: microphones colour sound a lot, and the 4-second hand check cleans up the few false alarms. If the microphone isn't available (starting up, unplugged, after sleep), clap control keeps trying instead of switching itself off.
 
 Setup shows a live meter, what it heard, and what checking costs on your computer (measured: a tiny fraction of one processor core).
 

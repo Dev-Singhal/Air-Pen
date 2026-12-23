@@ -14,23 +14,26 @@
 // A double clap is two claps 0.12 to 0.7 s apart, of similar loudness and tone, and then no third
 // one for 0.35 s (so applause and drum beats, which keep going, don't count).
 // Turning the camera on by mistake is worse than missing a clap, so while Air Cursor is off the
-// detector is strict (setStrict): the two claps must match more closely and stand alone, with no
-// other sudden sound just before or after. Typing, footsteps and ticking come in runs.
+// detector is strict (setStrict): the double clap must stand alone, with no other sudden sound of
+// similar loudness just before or after. Typing, footsteps and ticking come in runs.
 
 export const SENSITIVITY = {
-  low:    { riseDb: 22, minPeak: 0.25 },   // only loud, close claps
-  medium: { riseDb: 17, minPeak: 0.12 },
-  high:   { riseDb: 13, minPeak: 0.06 },   // softer claps, or a quiet microphone
+  // minPeak is low on purpose: with volume levelling off, many laptop mics record a normal clap
+  // at only a few percent of full scale. riseDb (above the room's level) does the real work.
+  low:    { riseDb: 22, minPeak: 0.12 },   // only loud, close claps
+  medium: { riseDb: 17, minPeak: 0.03 },
+  high:   { riseDb: 13, minPeak: 0.015 },  // softer claps, or a quiet microphone
 };
 
 const DEFAULTS = {
   sensitivity: 'medium',
   jumpDb: 9,           // louder than the previous block by at least this (a sudden onset)
   peakWindowMs: 8,     // the clap's loudness is its loudest block in this window
-  decayMs: 70,         // ...and it must fade within this long
-  decayDb: 12,         // ...by at least this much
-  settleMs: 90,        // ...and stay down (no more than reboundDb below the peak) until this long after the onset
-  reboundDb: 8,
+  decayMs: 90,         // ...and it must fade within this long
+  decayDb: 9,          // ...by at least this much
+  settleMs: 100,       // ...and stay down (no more than reboundDb below the peak) until this long after the onset
+  reboundDb: 6,
+  echoDb: 14,          // sounds this much quieter than a clap just before are its echo: ignored
   minGapS: 0.12,       // two claps of a double: at least this far apart
   maxGapS: 0.7,        // ...and at most this far
   burstQuietS: 1.0,    // after 3+ quick claps (applause), ignore claps until this long passes without one
@@ -39,19 +42,20 @@ const DEFAULTS = {
 };
 
 /** The tone check. Shares of the sound's energy (0..1) in each band, limits chosen on real
- *  recordings of claps, knocks, typing, mouse clicks, footsteps and so on (see README). */
+ *  recordings of claps, knocks, typing, mouse clicks, footsteps and so on (see README). They are
+ *  wide because microphones colour sound a lot: a dull or bright one must not lose real claps. */
 export const BANDS = [0, 300, 700, 1500, 3000, 5000, 8000, 20000];
 export const TONE = {
-  maxLow: 0.35, minMid: 0.40, maxHigh: 0.25, minFlat: 0.045,
+  maxLow: 0.50, minMid: 0.18, maxHigh: 0.60, minFlat: 0.02,
   // Cupped hands clap deeper (300-700 Hz), like a knock, but a knock is hollow (a few notes)
   // where a clap is still noisy and keeps some energy above 1500 Hz.
-  cupBody: 0.45, cupFlat: 0.20, cupTop: 0.14,
+  cupBody: 0.40, cupFlat: 0.06, cupTop: 0.04,
 };
 /** How alike the two claps must be, in loudness (dB) and tone (0 = same, 1 = nothing in common),
  *  and how long to listen for a third sound before believing it. */
 export const MATCH = {
-  normal: { db: 12, tone: 0.75, aloneS: 0, confirmS: 0.35 },
-  strict: { db: 10, tone: 0.65, aloneS: 0.8, confirmS: 0.5 },   // aloneS: quiet before the first clap
+  normal: { db: 14, tone: 0.80, aloneS: 0, confirmS: 0.35 },
+  strict: { db: 14, tone: 0.80, aloneS: 0.8, confirmS: 0.5 },   // aloneS: quiet before the first clap
 };
 
 /** In-place FFT, power-of-two length. */
@@ -99,8 +103,10 @@ export class ClapDetector {
     this.bgDb = -60;         // background level
     this.prevDb = -60;
     this.candidate = null;   // { t0, peakDb, peak }
+    this.holdDb = -60;       // how loud that long sound is
     this.hold = false;       // a long sound is still going: wait for it to end before new onsets
     this.claps = [];         // recent confirmed claps: { t, db }
+    this.lastClap = null;    // { t, db }, to recognise echoes
     this.pending = null;     // a double clap waiting for its confirmation: { at, t }
     this.quietUntil = 0;     // ignore claps until this time (applause, or just after a double clap)
     this.level = -60;        // latest block level, for the setup meter
@@ -172,6 +178,14 @@ export class ClapDetector {
     this.level = levelDb;
     const events = [];
     const c = this.cfg;
+    if (start === 0) this.bgDb = this.prevDb = levelDb; // begin at the room's own level
+
+    // A clap is far louder than quiet talking or a video: it interrupts whatever was going on.
+    const busy = this.candidate ? this.candidate.peakDb : this.hold ? this.holdDb : null;
+    if (busy !== null && levelDb >= busy + c.echoDb && levelDb - this.prevDb >= c.jumpDb) {
+      this.candidate = null; this.hold = false;
+    }
+    if (this.hold) this.holdDb = Math.max(levelDb, this.holdDb - 20 * dt);
 
     // A clap waiting to be confirmed (it must be short).
     if (this.candidate) {
@@ -180,28 +194,30 @@ export class ClapDetector {
       if (!k.decayed && levelDb <= k.peakDb - c.decayDb) k.decayed = true;
       if (k.decayed && levelDb > k.peakDb - c.reboundDb && t - k.t0 > c.peakWindowMs / 1000) {
         this.candidate = null;   // it came straight back: a consonant before a vowel, not a clap
-        this.hold = true;
+        this.hold = true; this.holdDb = k.peakDb;
       } else if (k.decayed && t - k.t0 >= c.settleMs / 1000) {
         this.candidate = null;
         this.confirm(k, events);
       } else if (!k.decayed && t - k.t0 > c.decayMs / 1000) {
         this.candidate = null;   // still loud: speech, music, a held note. Not a clap.
-        this.hold = true;
+        this.hold = true; this.holdDb = k.peakDb;
       }
       if (this.hold && this.pending) this.cancelPending(t);
     } else if (this.hold) {
       if (levelDb < this.bgDb + this.sens.riseDb / 2) this.hold = false;
-    } else if (levelDb - this.bgDb >= this.sens.riseDb && levelDb - this.prevDb >= c.jumpDb && peak >= this.sens.minPeak) {
+    } else if (levelDb - this.bgDb >= this.sens.riseDb && levelDb - this.prevDb >= c.jumpDb && peak >= this.sens.minPeak && !this.isEcho(t, levelDb)) {
       this.candidate = { t0: t, at: start, peakDb: levelDb, peak };
       // Any sudden loud sound right after a double clap (clap or not) means more noise is
       // going on, like applause or a beat: cancel it.
       if (this.pending) this.cancelPending(t);
-      this.onsets = this.onsets.filter(o => t - o < 2);
-      this.onsets.push(t);
+      this.onsets = this.onsets.filter(o => t - o.t < 2);
+      this.onsets.push({ t, db: levelDb });
     }
 
-    // Background: follows the room, but not the claps themselves.
-    if (!this.candidate && !this.hold) {
+    // Background: follows the room, but not the claps themselves. It keeps following during a
+    // long sound, so a fan or a video that starts and never stops becomes the new background
+    // instead of blocking claps for good.
+    if (!this.candidate) {
       const a = 1 - Math.exp(-dt / c.backgroundTauS);
       this.bgDb += (levelDb - this.bgDb) * a;
     }
@@ -215,6 +231,12 @@ export class ClapDetector {
       this.quietUntil = t + c.refractoryS;
     }
     return events;
+  }
+
+  /** The room's reply to a clap that just happened. */
+  isEcho(t, levelDb) {
+    const last = this.lastClap;
+    return !!last && t - last.t < this.cfg.maxGapS && levelDb < last.db - this.cfg.echoDb;
   }
 
   cancelPending(t) {
@@ -238,6 +260,7 @@ export class ClapDetector {
       return;
     }
     this.burst = false;
+    this.lastClap = { t, db: k.peakDb };
     events.push({ type: 'clap', t, db: k.peakDb });
     if (this.pending) {
       // A third clap: this is applause or a rhythm, not a double clap.
@@ -253,7 +276,7 @@ export class ClapDetector {
     this.claps.push({ t, db: k.peakDb, tone });
     const match = this.strict ? MATCH.strict : MATCH.normal;
     if (prev && t - prev.t >= c.minGapS && Math.abs(k.peakDb - prev.db) <= match.db && toneDistance(tone, prev.tone) <= match.tone
-      && !this.onsets.some(o => o < prev.t && prev.t - o < match.aloneS)) {
+      && !this.onsets.some(o => o.t < prev.t && prev.t - o.t < match.aloneS && o.db > prev.db - c.echoDb)) {
       this.pending = { t };
     }
   }

@@ -151,6 +151,20 @@ test('strict (while off): claps in the middle of other sudden sounds do nothing'
   assert.equal(run(knockAt(1.95)), 0, 'a knock just after');
 });
 
+test('quiet microphone: a soft double clap works on medium', () => {
+  for (const peak of [0.05, 0.1]) assert.equal(listen(sound(3, room(0.0008), clapAt(1.2, peak), clapAt(1.5, peak)), { strict: true }).doubles.length, 1, `peak ${peak}`);
+});
+
+test('a fan or a video that starts and never stops does not deafen it', () => {
+  const fan = buf => { for (let i = Math.round(SR * 0.5); i < buf.length; i++) buf[i] += noise() * 0.05; };
+  assert.equal(listen(sound(9, room(), fan, clapAt(7, 0.8), clapAt(7.3, 0.8)), { strict: true }).doubles.length, 1);
+  assert.equal(listen(sound(4, room(0.03), clapAt(3, 0.8), clapAt(3.3, 0.8)), { strict: true }).doubles.length, 1, 'already on when it starts listening');
+});
+
+test('strict: quiet talking just before does not block a clap', () => {
+  assert.equal(listen(sound(4, room(), speech(0.05), clapAt(2.0, 0.8), clapAt(2.35, 0.8)), { strict: true }).doubles.length, 1);
+});
+
 test('cost: an hour of audio takes well under a second to check', () => {
   const buf = sound(10, room(), speech(0.2));
   const d = new ClapDetector(SR);
