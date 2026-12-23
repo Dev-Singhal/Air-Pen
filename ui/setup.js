@@ -258,6 +258,7 @@ if (T) {
     const m = e.payload || {};
     if (m.type === 'level') { $('clapBar').style.width = dbToPct(m.db) + '%'; $('clapBg').style.left = dbToPct(m.bg) + '%'; }
     if (m.type === 'clap') clapStatus('Clap heard');
+    if (m.type === 'other') clapStatus('Heard a sound, but not a clap');
     if (m.type === 'double') clapStatus(`Double clap! Air Cursor turned ${enabled ? 'off' : 'on'}`, 'good');
     if (m.type === 'burst') clapStatus('Too many claps in a row: that sounds like applause', 'warn');
     if (m.type === 'ignored') clapStatus('Ignored: you used the keyboard or mouse just before', 'warn');

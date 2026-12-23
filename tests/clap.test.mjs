@@ -15,10 +15,26 @@ function sound(secs, ...layers) {
   return buf;
 }
 const room = (amp = 0.003) => buf => { for (let i = 0; i < buf.length; i++) buf[i] += noise() * amp; };
-/** A clap: a burst of noise that fades in about 15 ms. */
-const clapAt = (t, peak = 0.6, tau = 0.012) => buf => {
+/** A short burst of noise around one pitch (a band-pass filter), scaled to `peak`. */
+const burstAt = (t, { peak, tau, hz, q }) => buf => {
+  const w = 2 * Math.PI * hz / SR, al = Math.sin(w) / (2 * q), a0 = 1 + al, n = Math.round(SR * 0.12);
+  const y = new Float32Array(n); let x1 = 0, x2 = 0, y1 = 0, y2 = 0, m = 0;
+  for (let i = 0; i < n; i++) {
+    const x = noise() * Math.exp(-i / SR / tau);
+    const v = (al * x - al * x2 + 2 * Math.cos(w) * y1 - (1 - al) * y2) / a0;
+    x2 = x1; x1 = x; y2 = y1; y1 = v; y[i] = v; m = Math.max(m, Math.abs(v));
+  }
   const s = Math.round(t * SR);
-  for (let i = 0; i < SR * 0.12 && s + i < buf.length; i++) buf[s + i] += noise() * peak * Math.exp(-i / SR / tau);
+  for (let i = 0; i < n && s + i < buf.length; i++) buf[s + i] += y[i] / m * peak;
+};
+/** A clap: noise centred near 1500 Hz that fades in about 12 ms, as measured on real recordings. */
+const clapAt = (t, peak = 0.6, tau = 0.012) => burstAt(t, { peak, tau, hz: 1500, q: 0.9 });
+/** A key or mouse button: a very short, very high click. */
+const clickAt = (t, peak = 0.6) => burstAt(t, { peak, tau: 0.003, hz: 9000, q: 1 });
+/** A knock on wood: low and hollow. */
+const knockAt = (t, peak = 0.6) => buf => {
+  const s = Math.round(t * SR);
+  for (let i = 0; i < SR * 0.1 && s + i < buf.length; i++) { const tt = i / SR; buf[s + i] += peak * Math.exp(-tt / 0.012) * (0.7 * Math.sin(2 * Math.PI * 240 * tt) + 0.3 * Math.sin(2 * Math.PI * 520 * tt)); }
 };
 /** Speech-like: syllables that swell over 40 ms and hold for 150 ms, some with a sharp consonant first. */
 const speech = (amp = 0.25) => buf => {
@@ -34,7 +50,7 @@ const speech = (amp = 0.25) => buf => {
 };
 /** Typing: short clicks at uneven intervals. */
 const typing = (amp = 0.1) => buf => {
-  for (let t = 0.1; t < buf.length / SR - 0.05; t += 0.09 + rnd() * 0.25) clapAt(t, amp * (0.6 + rnd() * 0.6), 0.003)(buf);
+  for (let t = 0.1; t < buf.length / SR - 0.05; t += 0.09 + rnd() * 0.25) clickAt(t, amp * (0.6 + rnd() * 0.6))(buf);
 };
 /** Music: a held chord, plus a kick drum on every beat. */
 const music = (bpm = 120) => buf => {
@@ -47,6 +63,7 @@ const music = (bpm = 120) => buf => {
 
 function listen(buf, opts) {
   const d = new ClapDetector(SR, opts);
+  d.setStrict(opts?.strict);
   const events = [];
   for (let i = 0; i + BLOCK <= buf.length; i += BLOCK) events.push(...d.process(buf.subarray(i, i + BLOCK)));
   return { doubles: events.filter(e => e.type === 'double'), claps: events.filter(e => e.type === 'clap'), events };
@@ -114,6 +131,24 @@ test('sensitivity: soft claps count on high, not on low', () => {
 
 test('one clap much louder than the other is not a double clap', () => {
   assert.equal(listen(sound(2, room(), clapAt(0.5, 0.9), clapAt(0.8, 0.12)), { sensitivity: 'high' }).doubles.length, 0);
+});
+
+test('two knocks, two key presses or two mouse clicks are not a double clap, however loud', () => {
+  for (const strict of [false, true]) for (const at of [knockAt, clickAt]) for (const peak of [0.2, 0.6, 0.95]) {
+    const r = listen(sound(2.5, room(), at(1), at(1.35)).map(v => v * peak / 0.6), { strict });
+    assert.equal(r.doubles.length, 0, `${at.name} at ${peak}`);
+    assert.ok(r.events.some(e => e.type === 'other'), 'heard, and recognised as something else');
+  }
+});
+
+test('strict (while off): a double clap on its own works', () => {
+  for (const gap of [0.2, 0.35, 0.6]) assert.equal(listen(sound(3, room(), clapAt(1.2), clapAt(1.2 + gap)), { strict: true }).doubles.length, 1, `gap ${gap}`);
+});
+
+test('strict (while off): claps in the middle of other sudden sounds do nothing', () => {
+  const run = extra => listen(sound(3.5, room(), clapAt(1.2), clapAt(1.55), extra), { strict: true }).doubles.length;
+  assert.equal(run(clickAt(0.8)), 0, 'a click just before');
+  assert.equal(run(knockAt(1.95)), 0, 'a knock just after');
 });
 
 test('cost: an hour of audio takes well under a second to check', () => {

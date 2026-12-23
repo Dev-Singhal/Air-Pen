@@ -32,6 +32,7 @@ const newEngine = () => createEngine({ box: settings.box, feel: settings.feel, s
 let engine = newEngine();
 let tracker = new Tracker($('video'));
 let setupOpen = false;
+const claps = new ClapListener();
 let calib = null;          // { step: 1 | 2, first }
 let labels = { toggle: 'Alt + P' };
 let lastMode = null;
@@ -92,6 +93,7 @@ function letGo() {
 
 // ---- tracking ----
 function onFrame(hands, t, aspect) {
+  if (handCheck) checkForHand(hands);
   const f = engine.update(hands, t, aspect);
 
   if (calib) {
@@ -111,9 +113,38 @@ function onFrame(hands, t, aspect) {
   if (!calib && shown !== lastMode) { lastMode = shown; setStatus(shown); }
 }
 
-async function start() {
+// ---- "is anyone there?" ----
+// When a clap turned the camera on, a hand must show up within 4 seconds of the first camera
+// picture, or it turns itself off again: a false alarm never leaves the camera running.
+// Alt + P and clicking the pill are deliberate, so they skip this.
+const HAND_WAIT_MS = 4000, CAMERA_WAIT_MS = 10000;
+let handCheck = null;      // { timer, started, seen }
+let offNote = null;
+
+function armHandCheck(ms) {
+  clearTimeout(handCheck.timer);
+  handCheck.timer = setTimeout(async () => {
+    if (!handCheck) return;
+    invoke('ui_log', { msg: 'clap: no hand seen, turned off' });
+    await stop();
+    setStatus('off', 'No hand seen', 'Camera turned off');
+    offNote = setTimeout(() => { if (!enabled) setStatus('off'); }, 4000);
+  }, ms);
+}
+function endHandCheck() { if (handCheck) { clearTimeout(handCheck.timer); handCheck = null; } }
+function checkForHand(hands) {
+  if (!handCheck.started) { handCheck.started = true; armHandCheck(HAND_WAIT_MS); }
+  // A few pictures with a hand in them, so one mistaken glimpse doesn't count.
+  if (hands?.length && ++handCheck.seen >= 3) endHandCheck();
+}
+
+async function start({ byClap = false } = {}) {
   if (enabled) return;
   enabled = true;
+  clearTimeout(offNote);
+  endHandCheck();
+  claps.setStrict(false);
+  if (byClap) { handCheck = { timer: 0, started: false, seen: 0 }; }
   setStatus('starting');
   await invoke('set_pen', { enabled: true });
   try {
@@ -122,10 +153,14 @@ async function start() {
     await tracker.start(onFrame);
     // Turned off while the camera was still starting: don't leave it running.
     if (!enabled) { tracker.stop(); return; }
+    // If the camera never delivers a picture, don't wait for it forever either.
+    if (handCheck && !handCheck.started) armHandCheck(CAMERA_WAIT_MS);
     setStatus('lost');
   } catch (e) {
     console.error(e);
     enabled = false;
+    endHandCheck();
+    claps.setStrict(true);
     tracker.stop();
     await invoke('set_pen', { enabled: false });
     const [t, h] = cameraProblem(e);
@@ -136,6 +171,8 @@ async function start() {
 async function stop() {
   if (!enabled) return;
   enabled = false;
+  endHandCheck();
+  claps.setStrict(true);
   calib = null;
   tracker.stop();
   letGo();
@@ -144,10 +181,11 @@ async function stop() {
   setTimeout(() => { if (!enabled) invoke('set_pen', { enabled: false }); }, 250); // let the ring fade
 }
 
-const toggle = () => (enabled ? stop() : start());
+const toggle = (how) => (enabled ? stop() : start(how));
 
 // ---- calibration ----
 function startCalibration() {
+  endHandCheck();
   calib = { step: 1, first: null };
   setStatus('calibrating', 'Calibrating', 'Point, thumb-tap the top-left');
   emitTo('setup', 'aircursor:calib', { step: 1 });
@@ -214,7 +252,6 @@ async function simulate() {
 }
 
 // ---- clap control: a double clap turns Air Cursor on or off ----
-const claps = new ClapListener();
 let clapMeter = false;
 
 async function onDoubleClap() {
@@ -229,7 +266,7 @@ async function onDoubleClap() {
     }
   }
   emitTo('setup', 'aircursor:clap', { type: 'double' });
-  await toggle();
+  await toggle({ byClap: true });
   claps.chime(enabled);
 }
 
@@ -240,6 +277,7 @@ async function setClap(on) {
     await claps.start({
       double: onDoubleClap,
       clap: () => emitTo('setup', 'aircursor:clap', { type: 'clap' }),
+      other: () => emitTo('setup', 'aircursor:clap', { type: 'other' }),
       burst: () => emitTo('setup', 'aircursor:clap', { type: 'burst' }),
       level: e => emitTo('setup', 'aircursor:clap', { type: 'level', db: e.db, bg: e.bg }),
     }, settings.clapSensitivity);
@@ -262,7 +300,7 @@ function command(cmd) {
   if (cmd === 'sim') return simulate();
 }
 
-$('power').addEventListener('click', toggle);
+$('power').addEventListener('click', () => toggle());
 $('more').addEventListener('click', () => invoke('open_setup'));
 
 if (T) {

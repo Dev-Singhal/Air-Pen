@@ -1,5 +1,6 @@
 // Runs on the browser's audio thread. Each block of microphone sound (128 samples, about 3 ms)
-// goes through the clap detector and is then dropped: nothing is stored or sent anywhere.
+// goes through the clap detector, which keeps only the last fraction of a second in memory:
+// nothing is stored or sent anywhere.
 // The main page only hears from this thread when a clap is heard, plus a loudness reading
 // about 15 times a second while the setup window's meter is showing.
 
@@ -10,11 +11,13 @@ class ClapProcessor extends AudioWorkletProcessor {
     super();
     const o = options.processorOptions || {};
     this.detector = new ClapDetector(sampleRate, { sensitivity: o.sensitivity || 'medium' });
+    this.detector.setStrict(o.strict);
     this.meter = false;
     this.sinceMeter = 0;
     this.port.onmessage = e => {
       const m = e.data || {};
       if (m.sensitivity) this.detector.setSensitivity(m.sensitivity);
+      if (m.strict !== undefined) this.detector.setStrict(m.strict);
       if (m.meter !== undefined) this.meter = !!m.meter;
     };
   }

@@ -1,6 +1,7 @@
 // Double-clap detector. Pure logic: blocks of microphone samples in, events out.
-// Runs inside the audio thread (clap-worklet.js) and in tests. Nothing is recorded or kept:
-// each block is reduced to two numbers (its loudness and its peak) and then discarded.
+// Runs inside the audio thread (clap-worklet.js) and in tests. Nothing is recorded or sent:
+// each block is reduced to its loudness and peak, and only the last ~0.2 s of sound is held in
+// memory (constantly overwritten), so a possible clap's tone can be checked.
 //
 // A clap is a sudden, loud, very short sound:
 //   1. onset:  this block is much louder than the room's background, and much louder than the
@@ -8,8 +9,13 @@
 //   2. short:  within 70 ms it has faded by 12 dB or more (speech and music hold their level)
 //   3. done:   and it stays down until 90 ms after it began (a consonant like "t" or "k" is
 //              short too, but a vowel follows straight away)
-// A double clap is two claps 0.12 to 0.7 s apart, of similar loudness, and then no third one
-// for 0.35 s (so applause and drum beats, which keep going, don't count).
+//   4. tone:   its energy sits where a clap's does, mostly 700-3000 Hz. A knock, a footstep or a
+//              door is mostly low; a mouse click or a key is mostly high; a drip is a single note.
+// A double clap is two claps 0.12 to 0.7 s apart, of similar loudness and tone, and then no third
+// one for 0.35 s (so applause and drum beats, which keep going, don't count).
+// Turning the camera on by mistake is worse than missing a clap, so while Air Cursor is off the
+// detector is strict (setStrict): the two claps must match more closely and stand alone, with no
+// other sudden sound just before or after. Typing, footsteps and ticking come in runs.
 
 export const SENSITIVITY = {
   low:    { riseDb: 22, minPeak: 0.25 },   // only loud, close claps
@@ -27,12 +33,60 @@ const DEFAULTS = {
   reboundDb: 8,
   minGapS: 0.12,       // two claps of a double: at least this far apart
   maxGapS: 0.7,        // ...and at most this far
-  matchDb: 12,         // ...and within this much loudness of each other
-  confirmS: 0.35,      // no third clap within this long after the second
   burstQuietS: 1.0,    // after 3+ quick claps (applause), ignore claps until this long passes without one
   refractoryS: 1.0,    // after a double clap, ignore claps this long
   backgroundTauS: 1.5, // how quickly the background level follows the room
 };
+
+/** The tone check. Shares of the sound's energy (0..1) in each band, limits chosen on real
+ *  recordings of claps, knocks, typing, mouse clicks, footsteps and so on (see README). */
+export const BANDS = [0, 300, 700, 1500, 3000, 5000, 8000, 20000];
+export const TONE = {
+  maxLow: 0.35, minMid: 0.40, maxHigh: 0.25, minFlat: 0.045,
+  // Cupped hands clap deeper (300-700 Hz), like a knock, but a knock is hollow (a few notes)
+  // where a clap is still noisy and keeps some energy above 1500 Hz.
+  cupBody: 0.45, cupFlat: 0.20, cupTop: 0.14,
+};
+/** How alike the two claps must be, in loudness (dB) and tone (0 = same, 1 = nothing in common),
+ *  and how long to listen for a third sound before believing it. */
+export const MATCH = {
+  normal: { db: 12, tone: 0.75, aloneS: 0, confirmS: 0.35 },
+  strict: { db: 10, tone: 0.65, aloneS: 0.8, confirmS: 0.5 },   // aloneS: quiet before the first clap
+};
+
+/** In-place FFT, power-of-two length. */
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { const a = re[i]; re[i] = re[j]; re[j] = a; const b = im[i]; im[i] = im[j]; im[j] = b; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang), half = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < half; k++) {
+        const a = i + k, b = a + half;
+        const xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+      }
+    }
+  }
+}
+
+/** Does this tone belong to a hand clap? */
+export function clapTone(tone) {
+  const b = tone.bands;
+  if (b[0] > TONE.maxLow) return false;
+  const high = b[5] + b[6];
+  const open = b[2] + b[3] >= TONE.minMid && high <= TONE.maxHigh && tone.flat >= TONE.minFlat;
+  const cupped = b[1] + b[2] >= TONE.cupBody && tone.flat >= TONE.cupFlat && b[3] + b[4] + high >= TONE.cupTop && high <= 0.3;
+  return open || cupped;
+}
+export const toneDistance = (a, b) => a.bands.reduce((s, v, i) => s + Math.abs(v - b.bands[i]), 0) / 2;
 
 const db = x => 20 * Math.log10(Math.max(x, 1e-6));
 
@@ -50,18 +104,63 @@ export class ClapDetector {
     this.pending = null;     // a double clap waiting for its confirmation: { at, t }
     this.quietUntil = 0;     // ignore claps until this time (applause, or just after a double clap)
     this.level = -60;        // latest block level, for the setup meter
+    this.strict = false;
+    this.onsets = [];        // times of recent sudden sounds, claps or not
+    this.win = sampleRate > 60000 ? 2048 : sampleRate > 24000 ? 1024 : 512; // about 21 ms
+    this.ring = new Float32Array(16 * 1024);  // the last ~0.2-0.35 s of sound
+    this.count = 0;          // samples seen
+    this.re = new Float32Array(this.win); this.im = new Float32Array(this.win);
+    this.power = new Float32Array(this.win / 2); this.before = new Float32Array(this.win / 2);
   }
 
   setSensitivity(name) {
     this.sens = SENSITIVITY[name] || SENSITIVITY.medium;
   }
 
+  /** Strict while Air Cursor is off: a false alarm would switch the camera on. */
+  setStrict(on) { this.strict = !!on; }
+
+  /** Power spectrum of the window starting at sample `from`, into `out`. */
+  spectrum(from, out) {
+    const n = this.win, mask = this.ring.length - 1;
+    for (let i = 0; i < n; i++) {
+      const fade = i < n / 2 ? 1 : 0.5 + 0.5 * Math.cos(2 * Math.PI * (i - n / 2) / n);
+      this.re[i] = from + i < 0 ? 0 : this.ring[(from + i) & mask] * fade;
+      this.im[i] = 0;
+    }
+    fft(this.re, this.im);
+    for (let i = 0; i < n / 2; i++) out[i] = this.re[i] * this.re[i] + this.im[i] * this.im[i];
+  }
+
+  /** Tone of the sound that began at sample `at`, minus the room's sound just before it. */
+  toneAt(at) {
+    const n = this.win, hz = this.sr / n, from = at - 64;
+    this.spectrum(from, this.power);
+    this.spectrum(from - n, this.before);
+    const bands = new Array(BANDS.length - 1).fill(0);
+    let logSum = 0, sum = 0, m = 0;
+    for (let i = 1, b = 0; i < n / 2; i++) {
+      const f = i * hz, p = this.power[i];
+      while (b < bands.length - 1 && f >= BANDS[b + 1]) b++;
+      bands[b] += p - this.before[i];
+      if (f >= 500 && f < 6000) { logSum += Math.log(p + 1e-12); sum += p + 1e-12; m++; }
+    }
+    // The room is taken off band by band: single frequencies are too random to subtract.
+    let total = 1e-12;
+    for (let b = 0; b < bands.length; b++) { bands[b] = Math.max(0, bands[b]); total += bands[b]; }
+    // flat: near 1 = noise-like, near 0 = a pure note
+    return { bands: bands.map(v => v / total), flat: Math.exp(logSum / m) / (sum / m) };
+  }
+
   /** Feed one block of samples (Float32Array, -1..1). Returns events: { type: 'clap' | 'double' | 'burst', t }. */
   process(block) {
     const n = block.length;
     let sum = 0, peak = 0;
+    const start = this.count, ring = this.ring, mask = ring.length - 1;
+    this.count += n;
     for (let i = 0; i < n; i++) {
       const v = block[i];
+      ring[(start + i) & mask] = v;
       sum += v * v;
       const a = v < 0 ? -v : v;
       if (a > peak) peak = a;
@@ -93,10 +192,12 @@ export class ClapDetector {
     } else if (this.hold) {
       if (levelDb < this.bgDb + this.sens.riseDb / 2) this.hold = false;
     } else if (levelDb - this.bgDb >= this.sens.riseDb && levelDb - this.prevDb >= c.jumpDb && peak >= this.sens.minPeak) {
-      this.candidate = { t0: t, peakDb: levelDb, peak };
+      this.candidate = { t0: t, at: start, peakDb: levelDb, peak };
       // Any sudden loud sound right after a double clap (clap or not) means more noise is
       // going on, like applause or a beat: cancel it.
       if (this.pending) this.cancelPending(t);
+      this.onsets = this.onsets.filter(o => t - o < 2);
+      this.onsets.push(t);
     }
 
     // Background: follows the room, but not the claps themselves.
@@ -107,7 +208,7 @@ export class ClapDetector {
     this.prevDb = levelDb;
 
     // A double clap is announced once no third clap has followed.
-    if (this.pending && t - this.pending.t >= c.confirmS) {
+    if (this.pending && t - this.pending.t >= (this.strict ? MATCH.strict : MATCH.normal).confirmS) {
       events.push({ type: 'double', t: this.pending.t });
       this.pending = null;
       this.claps = [];
@@ -130,6 +231,12 @@ export class ClapDetector {
       if (this.burst) this.quietUntil = t + c.burstQuietS;
       return;
     }
+    const tone = this.toneAt(k.at);
+    if (!clapTone(tone)) {   // sudden and short, but it doesn't sound like hands
+      events.push({ type: 'other', t });
+      this.claps = [];
+      return;
+    }
     this.burst = false;
     events.push({ type: 'clap', t, db: k.peakDb });
     if (this.pending) {
@@ -143,8 +250,10 @@ export class ClapDetector {
     }
     this.claps = this.claps.filter(p => t - p.t <= c.maxGapS);
     const prev = this.claps[this.claps.length - 1];
-    this.claps.push({ t, db: k.peakDb });
-    if (prev && t - prev.t >= c.minGapS && Math.abs(k.peakDb - prev.db) <= c.matchDb) {
+    this.claps.push({ t, db: k.peakDb, tone });
+    const match = this.strict ? MATCH.strict : MATCH.normal;
+    if (prev && t - prev.t >= c.minGapS && Math.abs(k.peakDb - prev.db) <= match.db && toneDistance(tone, prev.tone) <= match.tone
+      && !this.onsets.some(o => o < prev.t && prev.t - o < match.aloneS)) {
       this.pending = { t };
     }
   }

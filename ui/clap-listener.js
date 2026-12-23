@@ -8,11 +8,12 @@ export class ClapListener {
     this.node = null;
     this.handlers = {};
     this.sensitivity = 'medium';
+    this.strict = true;
   }
 
   get running() { return !!this.node; }
 
-  /** handlers: { double(ev), clap(ev), level(ev), burst(ev) } */
+  /** handlers: { double(ev), clap(ev), other(ev), level(ev), burst(ev) } */
   async start(handlers, sensitivity = 'medium') {
     this.handlers = handlers || {};
     this.sensitivity = sensitivity;
@@ -28,7 +29,7 @@ export class ClapListener {
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.node = new AudioWorkletNode(this.ctx, 'clap-processor', {
       numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
-      processorOptions: { sensitivity },
+      processorOptions: { sensitivity, strict: this.strict },
     });
     this.node.port.onmessage = e => this.handlers[e.data.type]?.(e.data);
     const mute = this.ctx.createGain();
@@ -46,6 +47,8 @@ export class ClapListener {
   }
 
   setSensitivity(s) { this.sensitivity = s; this.node?.port.postMessage({ sensitivity: s }); }
+  /** Strict while Air Cursor is off: a false alarm would switch the camera on. */
+  setStrict(on) { this.strict = on; this.node?.port.postMessage({ strict: on }); }
   setMeter(on) { this.node?.port.postMessage({ meter: on }); }
 
   /** A soft two-note chime: rising when Air Cursor turns on, falling when it turns off. */
