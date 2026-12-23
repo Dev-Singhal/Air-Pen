@@ -267,7 +267,7 @@ if (T) {
     if (m.type === 'double') clapStatus(`Double clap! Air Cursor turned ${enabled ? 'off' : 'on'}`, 'good');
     if (m.type === 'burst') clapStatus('Too many claps in a row: that sounds like applause', 'warn');
     if (m.type === 'ignored') clapStatus('Ignored: you used the keyboard or mouse just before', 'warn');
-    if (m.type === 'state') { paintClap(m.on, clapSens); if (m.error) $('clapErr').textContent = m.error; }
+    if (m.type === 'state') { paintClap(m.on, clapSens); $('clapErr').textContent = m.error || ''; }
   });
   T.event.listen('aircursor:calib', e => {
     const m = e.payload;
